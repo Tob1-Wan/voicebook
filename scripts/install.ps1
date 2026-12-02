@@ -64,12 +64,17 @@ if (-not (Test-Path $Py)) {
     # --no-bin/--no-registry: keine Spuren außerhalb des Ordners
     & $Uv python install 3.12 --no-bin --no-registry
     if ($LASTEXITCODE -ne 0) { Fail "Python-Installation fehlgeschlagen." }
-    $found = & $Uv python find 3.12 --managed-python
-    if ($LASTEXITCODE -ne 0 -or -not $found) { Fail "Installiertes Python nicht gefunden." }
+    # Das gerade installierte Python direkt im Ordner suchen (nicht "uv python find",
+    # das könnte ein anderes Python auf dem System liefern)
+    $found = Get-ChildItem $env:UV_PYTHON_INSTALL_DIR -Directory -Filter "cpython-3.12*" |
+        Where-Object { Test-Path (Join-Path $_.FullName "python.exe") } | Select-Object -First 1
+    if (-not $found) { Fail "Installiertes Python nicht gefunden." }
     # In festen Ordner verschieben, damit Starten.bat es immer findet
-    Move-Item (Split-Path -Parent $found) $PyDir
+    Move-Item $found.FullName $PyDir
     Remove-Item -Recurse -Force $env:UV_PYTHON_INSTALL_DIR -ErrorAction SilentlyContinue
 }
+& $Py -c "import sys; print('Python', sys.version.split()[0], 'in', sys.prefix)"
+if ($LASTEXITCODE -ne 0) { Fail "Portables Python startet nicht. Bitte mit -Reinstall erneut versuchen." }
 # Das ist unser privates Python, Pakete dürfen direkt hinein
 Get-ChildItem $PyDir -Recurse -Filter "EXTERNALLY-MANAGED" -ErrorAction SilentlyContinue | Remove-Item -Force
 
