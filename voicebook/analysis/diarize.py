@@ -15,6 +15,7 @@ HOP_S = 1.0
 MIN_WIN_S = 0.8  # kürzere Sprachstücke werden ignoriert
 CLIP_MIN_S = 2.5  # kürzere Clips taugen kaum als Klon-Vorlage
 CLIP_MAX_S = 15.0
+JOIN_GAP_S = 0.8  # kurze Atempausen desselben Sprechers gehören zum selben Clip
 
 
 @dataclass
@@ -80,7 +81,8 @@ def build_turns(windows: list[Window], labels: np.ndarray) -> list[Turn]:
     turns: list[Turn] = []
     for i, (w, lab) in enumerate(zip(windows, labels)):
         prev = turns[-1] if turns else None
-        if prev and prev.label == lab and windows[prev.windows[-1]].seg == w.seg:
+        same_seg = prev is not None and windows[prev.windows[-1]].seg == w.seg
+        if prev and prev.label == lab and (same_seg or w.start - prev.end <= JOIN_GAP_S):
             prev.end = w.end
             prev.windows.append(i)
             continue

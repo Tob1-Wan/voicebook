@@ -227,3 +227,9 @@ def test_full_flow_api(tmp_path):
         assert c.patch(f"/api/phrases/{p['id']}", json={"text": "Na super"}).json()["stale"] is True
         assert c.delete(f"/api/recordings/{rec.name}").status_code == 200
         assert c.get("/api/recordings/..%5Cx.wav/audio").status_code in (400, 404)
+
+
+def test_short_pauses_of_same_speaker_are_joined():
+    w = diarize.make_windows([(0, 1.5), (2.0, 3.5), (5.0, 6.5)])
+    turns = diarize.build_turns(w, np.zeros(len(w), dtype=int))
+    assert [(t.start, t.end) for t in turns] == [(0, 3.5), (5.0, 6.5)]
