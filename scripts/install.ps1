@@ -67,6 +67,7 @@ if (-not (Test-Path $Py)) {
     # Das gerade installierte Python direkt im Ordner suchen (nicht "uv python find",
     # das könnte ein anderes Python auf dem System liefern)
     $found = Get-ChildItem $env:UV_PYTHON_INSTALL_DIR -Directory -Filter "cpython-3.12*" |
+        Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |   # uv legt Verknüpfungen an
         Where-Object { Test-Path (Join-Path $_.FullName "python.exe") } | Select-Object -First 1
     if (-not $found) { Fail "Installiertes Python nicht gefunden." }
     # In festen Ordner verschieben, damit Starten.bat es immer findet
