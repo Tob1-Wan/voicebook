@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      models:
+        description: "Ende-zu-Ende mit echten Modellen (CPU, dauert)"
+        type: boolean
+        default: false
 
 jobs:
   test-and-zip:
@@ -26,3 +31,32 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.zip
+
+  installer:
+    # Führt den echten One-Click-Installer aus (Runner hat keine NVIDIA-GPU -> CPU-PyTorch)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installieren.bat
+        shell: cmd
+        run: echo.| Installieren.bat -SkipModels
+      - name: Laufzeit vorhanden
+        shell: pwsh
+        run: |
+          if (-not (Test-Path runtime\python\python.exe)) { throw "runtime\python fehlt" }
+          runtime\python\python.exe -c "import torch; print(torch.__version__)"
+      - name: Tests im installierten Python
+        shell: pwsh
+        run: |
+          runtime\uv\uv.exe pip install --python runtime\python\python.exe --break-system-packages -r requirements\dev.txt
+          runtime\python\python.exe -m pytest -q
+      - name: Smoke-Test (Importe)
+        shell: pwsh
+        run: runtime\python\python.exe scripts\smoke_test.py
+      - name: Smoke-Test mit echten Modellen
+        if: github.event_name == 'workflow_dispatch' && inputs.models
+        shell: pwsh
+        env:
+          VOICEBOOK_DATA: ${{ runner.temp }}\vbdata
+        run: runtime\python\python.exe scripts\smoke_test.py --models

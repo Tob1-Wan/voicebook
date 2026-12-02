@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 
 async function api(method, url, body) {
   const r = await fetch(url, { method, headers: { "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined });
+    body: body !== undefined ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || r.statusText);
   return data;
@@ -10,7 +10,7 @@ async function api(method, url, body) {
 
 function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3000);
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3500);
 }
 
 function el(tag, props = {}, ...kids) {
@@ -19,15 +19,29 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 
+const btn = (text, onclick, className = "") => el("button", { textContent: text, className, onclick: async (ev) => {
+  ev.preventDefault();
+  try { await onclick(); } catch (e) { toast(e.message); }
+} });
+const fmtTime = (s) => s == null ? "?" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+let previewAudio = null;
+function preview(url) {
+  if (previewAudio) previewAudio.pause();
+  previewAudio = new Audio(url + "?t=" + Date.now());
+  previewAudio.play().catch(() => toast("Audio nicht verfügbar"));
+}
+
 // Tabs
 document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
   document.querySelectorAll("nav button, .tab").forEach((x) => x.classList.remove("active"));
   b.classList.add("active"); $("#tab-" + b.dataset.tab).classList.add("active");
+  if (b.dataset.tab === "system") loadStatus();
+  if (b.dataset.tab === "audio") loadAudio();
 });
 
-let voices = [];
-
+// --- Emotionen -------------------------------------------------------------
 let emotions = [];
+let voices = [];
 const emoLabel = (id) => { const e = emotions.find((x) => x.id === id); return e ? `${e.emoji} ${e.label}` : id; };
 const EMO_GROUPS = [["Grund (automatisch erkannt)", (e) => e.auto], ["Fein", (e) => !e.auto && !e.custom],
   ["Eigene", (e) => e.custom]];
@@ -59,114 +73,9 @@ async function loadEmotions() {
     const kind = e.auto ? "automatisch erkannt" : `manuell · Ersatz: ${emoLabel(e.fallback)}`;
     const li = el("li", {}, el("span", { className: "grow", textContent: `${e.emoji} ${e.label}` }),
       el("span", { className: "badge", textContent: kind }));
-    if (e.custom) {
-      const del = el("button", { className: "danger", textContent: "Löschen" });
-      del.onclick = async () => { await api("DELETE", `/api/emotions/${e.id}`); loadAll(true); };
-      li.append(del);
-    }
+    if (e.custom) li.append(btn("Löschen", async () => { await api("DELETE", `/api/emotions/${e.id}`); loadAll(true); }, "danger"));
     ul.append(li);
   }
-}
-const openVoices = new Set();
-
-async function loadVoices() {
-  voices = await api("GET", "/api/voices");
-  const ul = $("#voice-list"); ul.replaceChildren();
-  if (!voices.length) ul.append(el("li", { className: "hint" }, "Noch keine Stimmen erkannt."));
-  for (const v of voices) {
-    const name = el("input", { value: v.name, className: "grow" });
-    name.onchange = async () => { await api("PATCH", `/api/voices/${v.id}`, { name: name.value }); loadAll(); };
-    const confirm = el("button", { className: "ok", textContent: v.status === "confirmed" ? "Bestätigt" : "Bestätigen",
-      disabled: v.status === "confirmed" });
-    confirm.onclick = async () => { await api("PATCH", `/api/voices/${v.id}`, { status: "confirmed" }); loadAll(); };
-    const del = el("button", { className: "danger", textContent: "Löschen" });
-    del.onclick = async () => { await api("DELETE", `/api/voices/${v.id}`); loadAll(); };
-    const badge = el("span", { className: "badge " + v.status,
-      textContent: v.status === "confirmed" ? "bestätigt" : "erkannt" });
-    const emo = Object.entries(v.emotions).map(([k, n]) => `${emoLabel(k).split(" ")[0]} ${n}`).join("  ");
-    const toggle = el("button", { className: "ghost", textContent: `${v.clips.length} Clips  ${emo}` });
-    const clips = el("ul", { className: "clips" + (openVoices.has(v.id) ? " open" : "") });
-    toggle.onclick = () => { clips.classList.toggle("open");
-      clips.classList.contains("open") ? openVoices.add(v.id) : openVoices.delete(v.id); };
-    v.clips.forEach((c, i) => {
-      const play = el("button", { className: "ghost", textContent: "▶" });
-      play.onclick = () => new Audio(`/api/voices/${v.id}/clips/${i}/audio`).play().catch(() => toast("Audio fehlt"));
-      const sel = emoSelect(c.emotion, true);
-      sel.onchange = async () => { await api("PATCH", `/api/voices/${v.id}/clips/${i}`, { emotion: sel.value || null }); loadAll(); };
-      const auto = c.emotion_auto ? `erkannt: ${emoLabel(c.emotion_auto)} (${Math.round((c.emotion_score || 0) * 100)} %)` : "";
-      clips.append(el("li", {}, play,
-        el("span", { className: "grow", textContent: `${(c.end - c.start).toFixed(1)} s  ${c.text || ""}` }),
-        el("span", { className: "hint", textContent: auto }), sel));
-    });
-    ul.append(el("li", {}, name, badge, toggle, confirm, del, clips));
-  }
-  const sel = $("#phrase-voice"); const keep = sel.value;
-  sel.replaceChildren(el("option", { value: "", textContent: "Stimme wählen" }));
-  for (const v of voices.filter((v) => v.status === "confirmed"))
-    sel.append(el("option", { value: v.id, textContent: v.name }));
-  sel.value = keep;
-}
-
-// --- Tastenkombis -------------------------------------------------------
-const MOD_CODES = ["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"];
-const pretty = (k) => (k || "").replace("Ctrl", "Strg").replace("Win", "Win").replace(/\+/g, " + ");
-
-function hotkeyField(p) {
-  const f = el("input", { className: "hotkey", readOnly: true, value: pretty(p.hotkey), placeholder: "Kombi festlegen" });
-  const save = async (combo) => {
-    try {
-      const r = await api("PATCH", `/api/phrases/${p.id}`, { hotkey: combo });
-      p.hotkey = r.hotkey; f.value = pretty(r.hotkey); if (combo) toast(`Belegt: ${pretty(r.hotkey)}`);
-    } catch (e) { toast(e.message); f.value = pretty(p.hotkey); }
-    f.blur();
-  };
-  f.onfocus = () => { f.classList.add("rec"); f.value = "Kombi drücken…"; };
-  f.onblur = () => { f.classList.remove("rec"); f.value = pretty(p.hotkey); };
-  f.onkeydown = (ev) => {
-    ev.preventDefault(); ev.stopPropagation();
-    if (ev.code === "Escape") return f.blur();
-    if (!ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey && ["Backspace", "Delete"].includes(ev.code)) return save(null);
-    const mods = [ev.ctrlKey && "Ctrl", ev.altKey && "Alt", ev.shiftKey && "Shift", ev.metaKey && "Win"].filter(Boolean);
-    if (MOD_CODES.includes(ev.code)) { f.value = pretty(mods.join("+")) + " + …"; return; }
-    save([...mods, ev.code].join("+"));
-  };
-  f.onkeyup = (ev) => ev.preventDefault();
-  return f;
-}
-
-async function loadPhrases() {
-  const list = await api("GET", "/api/phrases");
-  const ul = $("#phrase-list"); ul.replaceChildren();
-  if (!list.length) ul.append(el("li", { className: "hint" }, "Noch keine Sätze."));
-  for (const p of list) {
-    const voice = voices.find((v) => v.id === p.voice_id);
-    const render = el("button", { textContent: "Vertonen" });
-    render.onclick = () => api("POST", `/api/phrases/${p.id}/render`).catch((e) => toast(e.message));
-    const emo = emoSelect(p.emotion || "neutral", false);
-    const warn = el("span", { className: "warn" });
-    const checkRef = async () => {
-      if (!voice) return;
-      const r = await api("GET", `/api/phrases/${p.id}/reference`);
-      warn.textContent = r.clip_index === null ? "Stimme hat noch keine Clips"
-        : r.exact ? "" : `kein ${emoLabel(p.emotion)}-Clip, nutzt ${emoLabel(r.emotion)}`;
-    };
-    emo.onchange = async () => { await api("PATCH", `/api/phrases/${p.id}`, { emotion: emo.value }); p.emotion = emo.value; checkRef(); };
-    checkRef();
-    const key = hotkeyField(p);
-    const del = el("button", { className: "danger", textContent: "Löschen" });
-    del.onclick = async () => { await api("DELETE", `/api/phrases/${p.id}`); loadPhrases(); };
-    ul.append(el("li", {}, el("span", { className: "grow", textContent: p.text }),
-      el("span", { className: "badge", textContent: voice ? voice.name : "keine Stimme" }), emo, warn, key, render, del));
-  }
-}
-
-async function loadStatus() {
-  $("#status").textContent = JSON.stringify(await api("GET", "/api/status"), null, 2);
-}
-
-async function loadAll(reloadEmotions = false) {
-  if (reloadEmotions || !emotions.length) await loadEmotions();
-  await loadVoices(); await loadPhrases();
 }
 
 $("#emotion-form").onsubmit = async (ev) => {
@@ -178,13 +87,264 @@ $("#emotion-form").onsubmit = async (ev) => {
   } catch (e) { toast(e.message); }
 };
 
+// --- Stimmen ---------------------------------------------------------------
+const openVoices = new Set();
+
+async function loadVoices() {
+  voices = await api("GET", "/api/voices");
+  const ul = $("#voice-list"); ul.replaceChildren();
+  if (!voices.length) ul.append(el("li", { className: "hint" }, "Noch keine Stimmen. Unter „Aufnahme“ Discord mitschneiden."));
+  for (const v of voices) {
+    const name = el("input", { value: v.name, className: "grow" });
+    name.onchange = async () => { await api("PATCH", `/api/voices/${v.id}`, { name: name.value }); loadAll(); };
+    const confirm = btn(v.status === "confirmed" ? "Bestätigt" : "Bestätigen",
+      async () => { await api("PATCH", `/api/voices/${v.id}`, { status: "confirmed" }); loadAll(); }, "ok");
+    confirm.disabled = v.status === "confirmed";
+    const del = btn("Löschen", async () => {
+      if (!confirmDialog(`Stimme „${v.name}“ mit allen Clips löschen?`)) return;
+      await api("DELETE", `/api/voices/${v.id}`); loadAll();
+    }, "danger");
+    const merge = el("select", { title: "Mit anderer Stimme zusammenführen" });
+    merge.append(el("option", { value: "", textContent: "Zusammenführen mit…" }));
+    for (const o of voices) if (o.id !== v.id) merge.append(el("option", { value: o.id, textContent: o.name }));
+    merge.onchange = async () => {
+      if (!merge.value) return;
+      await api("POST", `/api/voices/${v.id}/merge`, { source: merge.value }); toast("Zusammengeführt"); loadAll();
+    };
+    const badge = el("span", { className: "badge " + v.status, textContent: v.status === "confirmed" ? "bestätigt" : "erkannt" });
+    const emo = Object.entries(v.emotions).map(([k, n]) => `${emoLabel(k).split(" ")[0]} ${n}`).join("  ");
+    const toggle = el("button", { className: "ghost", textContent: `${v.clips.length} Clips  ${emo}` });
+    const clips = el("ul", { className: "clips" + (openVoices.has(v.id) ? " open" : "") });
+    toggle.onclick = () => { clips.classList.toggle("open");
+      clips.classList.contains("open") ? openVoices.add(v.id) : openVoices.delete(v.id); };
+    v.clips.forEach((c, i) => {
+      const sel = emoSelect(c.emotion, true);
+      sel.onchange = async () => { await api("PATCH", `/api/voices/${v.id}/clips/${i}`, { emotion: sel.value || null }); loadAll(); };
+      const auto = c.emotion_auto ? `erkannt: ${emoLabel(c.emotion_auto)} (${Math.round((c.emotion_score || 0) * 100)} %)` : "";
+      clips.append(el("li", {}, btn("▶", () => preview(`/api/voices/${v.id}/clips/${i}/audio`), "ghost"),
+        el("span", { className: "grow", textContent: `${(c.end - c.start).toFixed(1)} s  ${c.text || "(kein Text)"}` }),
+        el("span", { className: "hint", textContent: auto }), sel,
+        btn("✕", async () => { await api("DELETE", `/api/voices/${v.id}/clips/${i}`); loadAll(); }, "ghost")));
+    });
+    ul.append(el("li", {}, name, badge, toggle, merge, confirm, del, clips));
+  }
+  const sel = $("#phrase-voice"); const keep = sel.value;
+  sel.replaceChildren(el("option", { value: "", textContent: "Stimme wählen" }));
+  for (const v of voices.filter((v) => v.status === "confirmed"))
+    sel.append(el("option", { value: v.id, textContent: v.name }));
+  sel.value = keep;
+}
+const confirmDialog = (msg) => window.confirm(msg);
+
 $("#btn-demo").onclick = async () => { await api("POST", "/api/voices/demo"); loadAll(); };
-$("#btn-capture").onclick = () => api("POST", "/api/capture/start").catch((e) => toast(e.message));
+
+// --- Tastenkombis ------------------------------------------------------------
+const MOD_CODES = ["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"];
+const pretty = (k) => (k || "").replace("Ctrl", "Strg").replace(/\+/g, " + ");
+
+function recordHotkey(f, current, save) {
+  f.readOnly = true; f.value = pretty(current());
+  f.onfocus = () => { f.classList.add("rec"); f.value = "Kombi drücken…"; };
+  f.onblur = () => { f.classList.remove("rec"); f.value = pretty(current()); };
+  f.onkeydown = async (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (ev.code === "Escape") return f.blur();
+    const mods = [ev.ctrlKey && "Ctrl", ev.altKey && "Alt", ev.shiftKey && "Shift", ev.metaKey && "Win"].filter(Boolean);
+    if (!mods.length && ["Backspace", "Delete"].includes(ev.code)) { await save(null); return f.blur(); }
+    if (MOD_CODES.includes(ev.code)) { f.value = pretty(mods.join("+")) + " + …"; return; }
+    await save([...mods, ev.code].join("+")); f.blur();
+  };
+  f.onkeyup = (ev) => ev.preventDefault();
+}
+
+function hotkeyField(p) {
+  const f = el("input", { className: "hotkey", placeholder: "Kombi festlegen" });
+  recordHotkey(f, () => p.hotkey, async (combo) => {
+    try {
+      const r = await api("PATCH", `/api/phrases/${p.id}`, { hotkey: combo });
+      p.hotkey = r.hotkey; if (combo) toast(`Belegt: ${pretty(r.hotkey)}`);
+    } catch (e) { toast(e.message); }
+  });
+  return f;
+}
+
+// --- Sätze -----------------------------------------------------------------
+async function loadPhrases() {
+  const list = await api("GET", "/api/phrases");
+  const ul = $("#phrase-list"); ul.replaceChildren();
+  if (!list.length) ul.append(el("li", { className: "hint" }, "Noch keine Sätze."));
+  for (const p of list) {
+    const voice = voices.find((v) => v.id === p.voice_id);
+    const vsel = el("select");
+    vsel.append(el("option", { value: "", textContent: "Stimme wählen" }));
+    for (const v of voices) vsel.append(el("option", { value: v.id, textContent: v.name }));
+    vsel.value = p.voice_id || "";
+    vsel.onchange = async () => { await api("PATCH", `/api/phrases/${p.id}`, { voice_id: vsel.value || null }); loadPhrases(); };
+    const emo = emoSelect(p.emotion || "neutral", false);
+    const warn = el("span", { className: "warn" });
+    const checkRef = async () => {
+      if (!voice) return;
+      const r = await api("GET", `/api/phrases/${p.id}/reference`);
+      warn.textContent = r.clip_index === null ? "Stimme hat noch keine Clips"
+        : r.exact ? "" : `kein ${emoLabel(p.emotion)}-Clip, nutzt ${emoLabel(r.emotion)}`;
+    };
+    emo.onchange = async () => { await api("PATCH", `/api/phrases/${p.id}`, { emotion: emo.value }); p.emotion = emo.value; loadPhrases(); };
+    checkRef();
+    const text = el("input", { value: p.text, className: "grow" });
+    text.onchange = async () => { await api("PATCH", `/api/phrases/${p.id}`, { text: text.value }); loadPhrases(); };
+    const state = !p.file ? el("span", { className: "stale", textContent: "nicht vertont" })
+      : p.stale ? el("span", { className: "stale", textContent: "geändert, neu vertonen" }) : el("span");
+    const render = btn(p.file ? "Neu vertonen" : "Vertonen", async () => {
+      await api("POST", `/api/phrases/${p.id}/render`); toast("Wird vertont…"); pollJobs();
+    });
+    const listen = btn("▶ Anhören", () => preview(`/api/phrases/${p.id}/audio`), "ghost");
+    const play = btn("In Discord", async () => { const r = await api("POST", `/api/phrases/${p.id}/play`);
+      toast(r.playing ? "Spielt in Discord" : "Gestoppt"); }, "ghost");
+    listen.disabled = play.disabled = !p.file;
+    ul.append(el("li", {}, text, vsel, emo, hotkeyField(p), render, listen, play,
+      btn("Löschen", async () => { await api("DELETE", `/api/phrases/${p.id}`); loadPhrases(); }, "danger"),
+      el("div", { style: "flex-basis:100%;display:flex;gap:1rem" }, state, warn)));
+  }
+}
+
 $("#phrase-form").onsubmit = async (ev) => {
   ev.preventDefault();
-  await api("POST", "/api/phrases", { text: $("#phrase-text").value,
-    voice_id: $("#phrase-voice").value || null, emotion: $("#phrase-emotion").value });
-  $("#phrase-text").value = ""; loadPhrases();
+  try {
+    await api("POST", "/api/phrases", { text: $("#phrase-text").value,
+      voice_id: $("#phrase-voice").value || null, emotion: $("#phrase-emotion").value });
+    $("#phrase-text").value = ""; loadPhrases();
+  } catch (e) { toast(e.message); }
 };
 
-loadAll(); loadStatus();
+// --- Aufnahme, Aufnahmen, Aufgaben -----------------------------------------
+let capturing = false;
+async function loadCapture() {
+  const s = await api("GET", "/api/capture");
+  capturing = s.running;
+  const b = $("#btn-rec");
+  b.textContent = s.running ? "Mitschnitt stoppen" : "Discord-Mitschnitt starten";
+  b.classList.toggle("rec", s.running);
+  $("#rec-info").textContent = s.running ? `läuft · ${fmtTime(s.seconds)}`
+    : !s.supported ? "nur unter Windows" : s.discord_pids.length ? "Discord gefunden" : "Discord läuft nicht";
+  $("#rec-level").style.width = `${Math.min(100, s.level * 100)}%`;
+}
+$("#btn-rec").onclick = async () => {
+  try {
+    if (capturing) {
+      const r = await api("POST", "/api/capture/stop");
+      toast(r.saved ? (r.job ? "Gespeichert, wird ausgewertet" : "Gespeichert") : "Nichts aufgenommen");
+      loadRecordings(); pollJobs();
+    } else await api("POST", "/api/capture/start");
+  } catch (e) { toast(e.message); }
+  loadCapture();
+};
+
+async function loadRecordings() {
+  const list = await api("GET", "/api/recordings");
+  const ul = $("#rec-list"); ul.replaceChildren();
+  if (!list.length) ul.append(el("li", { className: "hint" }, "Noch keine Aufnahmen."));
+  for (const r of list) {
+    ul.append(el("li", {}, btn("▶", () => preview(`/api/recordings/${encodeURIComponent(r.name)}/audio`), "ghost"),
+      el("span", { className: "grow", textContent: r.name }),
+      el("span", { className: "badge", textContent: `${fmtTime(r.seconds)} · ${r.mb} MB${r.analyzed ? " · ausgewertet" : ""}` }),
+      btn(r.analyzed ? "Neu auswerten" : "Auswerten", async () => {
+        await api("POST", `/api/recordings/${encodeURIComponent(r.name)}/analyze`); pollJobs(); }),
+      btn("Löschen", async () => {
+        if (!confirmDialog(`Aufnahme ${r.name} löschen? Clips bleiben erhalten.`)) return;
+        await api("DELETE", `/api/recordings/${encodeURIComponent(r.name)}`); loadRecordings(); }, "danger")));
+  }
+}
+
+let jobTimer = null;
+const seenDone = new Set();
+async function pollJobs() {
+  const jobs = await api("GET", "/api/jobs");
+  const ul = $("#job-list"); ul.replaceChildren();
+  const active = jobs.filter((j) => j.status === "queued" || j.status === "running");
+  for (const j of jobs.slice(0, 8)) {
+    const txt = j.status === "error" ? `Fehler: ${j.error}` : j.message;
+    ul.append(el("li", {}, el("span", { className: "grow", textContent: j.title }),
+      el("span", { className: "badge" + (j.status === "done" ? " confirmed" : ""), textContent: txt }),
+      el("div", { className: "progress" }, el("div", { style: `width:${Math.round(j.progress * 100)}%` }))));
+    if ((j.status === "done" || j.status === "error") && !seenDone.has(j.id)) {
+      if (seenDone.size || jobTimer) {
+        toast(`${j.title}: ${txt}`);
+        loadAll(); loadRecordings();
+      }
+      seenDone.add(j.id);
+    }
+  }
+  if (!jobs.length) ul.append(el("li", { className: "hint" }, "Keine."));
+  clearTimeout(jobTimer);
+  jobTimer = active.length ? setTimeout(pollJobs, 1000) : null;
+}
+
+// --- Ausgabe / Einstellungen -------------------------------------------------
+let cfg = {};
+async function loadAudio() {
+  cfg = await api("GET", "/api/settings");
+  const f = $("#audio-form");
+  let devs = { inputs: [], outputs: [], cable: null };
+  try { devs = await api("GET", "/api/audio/devices"); } catch (e) { toast(e.message); }
+  const fill = (name, list, empty) => {
+    const s = f.elements[name]; s.replaceChildren(el("option", { value: "", textContent: empty }));
+    for (const d of list) s.append(el("option", { value: d, textContent: d }));
+    s.value = cfg[name] || "";
+  };
+  fill("mic_device", devs.inputs, "Windows-Standard");
+  fill("output_device", devs.outputs, devs.cable ? `automatisch (${devs.cable})` : "automatisch (kein Kabel gefunden!)");
+  fill("monitor_device", devs.outputs, "nicht mithören");
+  for (const k of ["mic_gain", "clip_gain", "monitor_gain", "speaker_threshold", "language", "tts_model"])
+    f.elements[k].value = cfg[k];
+  f.elements.router_autostart.value = String(cfg.router_autostart);
+  f.elements.auto_analyze.value = String(cfg.auto_analyze);
+  recordHotkey(f.elements.stop_hotkey, () => cfg.stop_hotkey, async (combo) => {
+    try { cfg = await api("PUT", "/api/settings", { stop_hotkey: combo }); toast("Stopp-Kombi gespeichert"); }
+    catch (e) { toast(e.message); }
+  });
+  loadRouter();
+}
+$("#audio-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const f = ev.target.elements;
+  const data = {};
+  for (const k of ["mic_device", "output_device", "monitor_device", "language", "tts_model"]) data[k] = f[k].value || null;
+  for (const k of ["mic_gain", "clip_gain", "monitor_gain", "speaker_threshold"]) data[k] = parseFloat(f[k].value);
+  data.router_autostart = f.router_autostart.value === "true";
+  data.auto_analyze = f.auto_analyze.value === "true";
+  data.tts_model = data.tts_model || "auto";
+  data.language = data.language || "German";
+  try { cfg = await api("PUT", "/api/settings", data); toast("Gespeichert"); loadRouter(); } catch (e) { toast(e.message); }
+};
+
+let routerOn = false;
+async function loadRouter() {
+  const s = (await api("GET", "/api/status")).router;
+  routerOn = s.running;
+  const pill = $("#router-pill");
+  pill.textContent = s.running ? "Ausgabe an" : s.error ? "Ausgabe: Fehler" : "Ausgabe aus";
+  pill.className = "pill" + (s.running ? " on" : s.error ? " err" : "");
+  pill.title = s.error || "";
+  $("#btn-router").textContent = s.running ? "Ausgabe stoppen" : "Ausgabe starten";
+  $("#router-info").textContent = s.running && s.devices
+    ? `Mikro: ${s.devices.mic || "-"} → ${s.devices.output}${s.devices.monitor ? ` · Mithören: ${s.devices.monitor}` : ""}`
+    : s.error || "";
+}
+$("#btn-router").onclick = async () => {
+  try { await api("POST", routerOn ? "/api/audio/stop" : "/api/audio/start"); } catch (e) { toast(e.message); }
+  loadRouter();
+};
+$("#btn-stopclips").onclick = () => api("POST", "/api/audio/stop_clips").catch((e) => toast(e.message));
+
+async function loadStatus() {
+  $("#status").textContent = JSON.stringify(await api("GET", "/api/status"), null, 2);
+}
+
+async function loadAll(reloadEmotions = false) {
+  if (reloadEmotions || !emotions.length) await loadEmotions();
+  await loadVoices(); await loadPhrases();
+}
+
+loadAll(); loadCapture(); loadRecordings(); pollJobs(); loadRouter();
+setInterval(() => { if (capturing || document.querySelector("#tab-capture.active")) loadCapture(); }, 1000);
+setInterval(loadRouter, 5000);

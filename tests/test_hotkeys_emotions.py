@@ -31,7 +31,7 @@ def test_to_vk():
 
 
 def test_hotkey_api_conflict(tmp_path):
-    c = TestClient(create_app(Store(tmp_path / "db.json")))
+    c = TestClient(create_app(Store(tmp_path / "db.json"), autostart=False))
     a = c.post("/api/phrases", json={"text": "eins"}).json()
     b = c.post("/api/phrases", json={"text": "zwei"}).json()
     assert c.patch(f"/api/phrases/{a['id']}", json={"hotkey": "Shift+Ctrl+Digit1"}).json()["hotkey"] == "Ctrl+Shift+1"
@@ -57,7 +57,7 @@ def test_pick_reference():
 
 
 def test_manual_emotion_overrides_auto(tmp_path):
-    c = TestClient(create_app(Store(tmp_path / "db.json")))
+    c = TestClient(create_app(Store(tmp_path / "db.json"), autostart=False))
     v = c.post("/api/voices/demo").json()
     assert v["emotions"] == {"neutral": 2, "happy": 1, "angry": 1}
     v = c.patch(f"/api/voices/{v['id']}/clips/0", json={"emotion": "sad"}).json()
@@ -87,7 +87,7 @@ def test_fallback_chain():
 
 
 def test_custom_emotions(tmp_path):
-    c = TestClient(create_app(Store(tmp_path / "db.json")))
+    c = TestClient(create_app(Store(tmp_path / "db.json"), autostart=False))
     ids = {e["id"] for e in c.get("/api/emotions").json()}
     assert {"neutral", "annoyed", "sarcastic", "laughing"} <= ids
     e = c.post("/api/emotions", json={"label": "Beleidigt", "emoji": "😾", "fallback": "sad"}).json()

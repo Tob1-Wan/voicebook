@@ -2,10 +2,14 @@
 
 Privates, lokales Voice-Cloning-Tool. **Nicht zur Veröffentlichung gedacht.**
 
-1. **Discord mitschneiden** – nur der Discord-Prozess (Per-App-Loopback), kein Bot, kein Spiel-Sound. *(Schritt 2)*
-2. **Stimmen automatisch trennen** – erkennt, wie viele Sprecher es sind, und schneidet Clips pro Stimme. In der WebUI bestätigen, benennen oder löschen. *(Schritt 2)*
-3. **Sätze vertonen** – Voice Cloning mit Qwen3-TTS aus den bestätigten Clips, wahlweise mit Emotion. *(Schritt 3)*
-4. **Soundboard** – Clips auf Tastenkombis (z. B. Strg+Shift+1, Alt+Numpad3) legen und zusammen mit dem Headset-Mikro über ein virtuelles Kabel in Discord abspielen. *(Schritt 4)*
+1. **Discord mitschneiden** – nur der Discord-Prozess (Per-App-Loopback via ProcTap), kein Bot, kein Spiel-Sound.
+2. **Stimmen automatisch trennen** – Sprache finden (Silero-VAD), Sprecher-Merkmale mit dem Encoder des
+   Qwen-Klonmodells, Clustering mit automatischer Sprecherzahl. Clips (2,5–15 s) werden unbearbeitet aus dem
+   Original geschnitten, mit Whisper transkribiert und nach Emotion sortiert. Bekannte Stimmen werden in neuen
+   Aufnahmen wiedererkannt. In der WebUI bestätigen, benennen, zusammenführen, löschen.
+3. **Sätze vertonen** – Qwen3-TTS Base klont aus einem passenden Clip (Stimme + Emotion), anhören, neu würfeln.
+4. **Soundboard** – globale Tastenkombis (z. B. Strg+Shift+1), Clip + Headset-Mikro gemischt auf VB-CABLE,
+   in Discord „CABLE Output“ als Mikro wählen. Optional selbst mithören, Stopp-Kombi.
 
 ## Grundregel Audio: keine Bearbeitung
 
@@ -33,6 +37,15 @@ Beispiel: Satz auf „Genervt“, die Stimme hat aber keinen genervten Clip → 
 Ins Feld klicken und die Kombi drücken. Erlaubt sind Strg/Alt/Shift/Win + eine Taste, oder F-Tasten
 und Numpad-Tasten allein. Einzelne Buchstaben/Zahlen (würden beim Tippen und Zocken auslösen),
 Windows-Kombis wie Alt+F4 und doppelt belegte Kombis werden abgelehnt.
+
+## Erster Start
+
+1. Discord starten, Sprachkanal betreten. In Voicebook unter **Aufnahme** „Discord-Mitschnitt starten“.
+2. Nach dem Stoppen wird automatisch ausgewertet. Unter **Stimmen** sortieren, benennen, bestätigen.
+   Zu viele/zu wenige Stimmen? Unter **Ausgabe** die Trennschärfe ändern und „Neu auswerten“.
+3. Unter **Sätze** Text, Stimme und Emotion wählen, „Vertonen“, anhören, Tastenkombi setzen.
+4. VB-CABLE installieren, in Discord Eingabegerät „CABLE Output“ wählen. Unter **Ausgabe** dein Headset-Mikro
+   wählen. Tastenkombi drücken: Discord hört Mikro + Clip.
 
 ## Installation (pro PC einmal)
 

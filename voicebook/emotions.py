@@ -136,8 +136,15 @@ class EmotionDetector:
             if self._model is None:
                 from funasr import AutoModel  # noqa: PLC0415
 
-                self._model = AutoModel(model=MODEL_ID, hub="hf", disable_update=True)
+                from .ml import cuda  # noqa: PLC0415
+
+                self._model = AutoModel(model=MODEL_ID, hub="hf", disable_update=True,
+                                        device="cuda:0" if cuda() else "cpu")
             return self._model
+
+    def unload(self) -> None:
+        with self._lock:
+            self._model = None
 
     def classify(self, audio: np.ndarray, sample_rate: int) -> tuple[str, float]:
         # Nur Analysekopie: Mono + 16 kHz, das Original bleibt unangetastet

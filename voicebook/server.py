@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import platform
 import re
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -14,15 +16,21 @@ from pydantic import BaseModel
 
 from . import __version__, emotions, hotkeys, paths, settings, system
 from .audio import capture
+from .jobs import JobManager
 from .tts.engine import engine
 from .voices.store import Store
 
+log = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).parent / "web"
 
 
 class VoicePatch(BaseModel):
     name: str | None = None
     status: str | None = None
+
+
+class MergeIn(BaseModel):
+    source: str
 
 
 class PhraseIn(BaseModel):
@@ -48,9 +56,44 @@ class EmotionIn(BaseModel):
     fallback: str = "neutral"
 
 
-def create_app(store: Store | None = None) -> FastAPI:
+def _default_analyzer(path: Path, store: Store, progress):
+    from .analysis.pipeline import analyze_recording  # noqa: PLC0415
+
+    return analyze_recording(path, store, progress)
+
+
+def _default_renderer(phrase: dict, voice: dict, cat: dict, out: Path, progress):
+    progress(0.1, "Lade Modell" if not engine.loaded else "Vertone")
+    res = engine.clone(phrase["text"], voice, phrase.get("emotion") or "neutral", cat, out)
+    res["message"] = f"{res['seconds']} s vertont"
+    return res
+
+
+def _default_router():
+    from .playback.router import router  # noqa: PLC0415
+
+    return router
+
+
+def _default_hotkeys(cb):
+    from .playback.hotkeys_win import HotkeyListener  # noqa: PLC0415
+
+    return HotkeyListener(cb)
+
+
+def create_app(store: Store | None = None, recorder: capture.Recorder | None = None, jobs: JobManager | None = None,
+               analyzer=_default_analyzer, renderer=_default_renderer, router_factory=_default_router,
+               hotkey_factory=_default_hotkeys, autostart: bool = True) -> FastAPI:
     paths.ensure_dirs()
     db = store or Store()
+    rec = recorder or capture.Recorder()
+    jm = jobs or JobManager()
+    state: dict = {"router": None, "hotkeys": None}
+
+    def router():
+        if state["router"] is None:
+            state["router"] = router_factory()
+        return state["router"]
 
     def cat() -> dict[str, dict]:
         return emotions.catalog(db.custom_emotions())
@@ -58,22 +101,99 @@ def create_app(store: Store | None = None) -> FastAPI:
     def _check_emotion(e: str | None) -> None:
         if e is not None and e not in cat():
             raise HTTPException(400, f"Unbekannte Emotion: {e}")
-    app = FastAPI(title="Voicebook", version=__version__)
+
+    # --- Tastenkombis -> Abspielen ---------------------------------------
+    def play_phrase_now(p: dict) -> bool:
+        if not p.get("file"):
+            raise HTTPException(409, "Satz ist noch nicht vertont")
+        r = router()
+        if not r.running:
+            r.start()
+        return r.toggle(p["id"], paths.SOUNDS_DIR / p["file"])
+
+    def on_hotkey(combo: str) -> None:
+        if combo == settings.load().get("stop_hotkey"):
+            router().stop_all()
+            return
+        p = db.phrase_with_hotkey(combo)
+        if p and p.get("file"):
+            play_phrase_now(p)
+
+    def reload_hotkeys() -> None:
+        if state["hotkeys"] is None:
+            state["hotkeys"] = hotkey_factory(on_hotkey)
+        combos = [p["hotkey"] for p in db.list_phrases() if p.get("hotkey")]
+        if settings.load().get("stop_hotkey"):
+            combos.append(settings.load()["stop_hotkey"])
+        state["hotkeys"].set_combos(combos)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        if autostart:
+            try:
+                reload_hotkeys()
+            except Exception as e:  # noqa: BLE001
+                log.warning("Tastenkombis nicht aktiv: %s", e)
+            if settings.load()["router_autostart"] and sys.platform == "win32":
+                try:
+                    router().start()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Ausgabe nicht gestartet: %s", e)
+        yield
+        rec.stop()
+        if state["router"] is not None:
+            state["router"].stop()
+        if state["hotkeys"] is not None:
+            state["hotkeys"].stop()
+
+    app = FastAPI(title="Voicebook", version=__version__, lifespan=lifespan)
 
     # --- Status --------------------------------------------------------
     @app.get("/api/status")
     def status():
-        gpu = system.gpu_info()
+        r = state["router"]
+        hk = state["hotkeys"]
         return {
             "version": __version__,
             "python": sys.version.split()[0],
             "os": platform.platform(),
-            "gpu": gpu,
+            "gpu": system.gpu_info(),
             "tts": {"model": engine.model_id, "loaded": engine.loaded},
-            "capture": {"supported": capture.is_supported(), "discord_pids": capture.find_discord_pids()},
+            "capture": {"supported": capture.is_supported(), **rec.status()},
+            "router": r.status() if r else {"running": False, "error": None},
+            "hotkeys": {"registered": getattr(hk, "registered", {}),
+                        "supported": bool(hk and hk.supported())},
             "data_dir": str(paths.DATA_DIR),
         }
 
+    @app.get("/api/settings")
+    def get_settings():
+        return settings.load()
+
+    @app.put("/api/settings")
+    def put_settings(data: dict):
+        if data.get("stop_hotkey"):
+            try:
+                data["stop_hotkey"] = hotkeys.normalize(data["stop_hotkey"])
+            except hotkeys.HotkeyError as e:
+                raise HTTPException(400, str(e)) from e
+            if db.phrase_with_hotkey(data["stop_hotkey"]):
+                raise HTTPException(409, "Diese Kombi ist schon einem Satz zugewiesen")
+        old = settings.load()
+        new = settings.save(data)
+        if state["hotkeys"] is not None and old.get("stop_hotkey") != new.get("stop_hotkey"):
+            reload_hotkeys()
+        audio_keys = ("mic_device", "output_device", "monitor_device", "mic_gain", "clip_gain", "monitor_gain")
+        r = state["router"]
+        if r is not None and r.running and any(old[k] != new[k] for k in audio_keys):
+            r.stop()
+            try:
+                r.start()
+            except Exception as e:  # noqa: BLE001
+                log.warning("Neustart der Ausgabe fehlgeschlagen: %s", e)
+        return new
+
+    # --- Emotionen -----------------------------------------------------
     @app.get("/api/emotions")
     def list_emotions():
         return list(cat().values())
@@ -88,7 +208,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         base = cat().get(e.fallback)
         if base is None or not base["auto"]:
             raise HTTPException(400, "Ersatz muss eine Grund-Emotion sein")
-        eid = "c_" + re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:24] or "c_emotion"
+        eid = "c_" + (re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:24] or "emotion")
         db.add_emotion(eid, label, (e.emoji or "").strip() or None, e.fallback)
         return cat()[eid]
 
@@ -107,40 +227,83 @@ def create_app(store: Store | None = None) -> FastAPI:
         used = db.phrase_with_hotkey(combo)
         return {"hotkey": combo, "used_by": used["id"] if used else None}
 
-    @app.get("/api/settings")
-    def get_settings():
-        return settings.load()
+    # --- Discord-Mitschnitt ---------------------------------------------
+    @app.get("/api/capture")
+    def capture_status():
+        return {"supported": capture.is_supported(), "discord_pids": capture.find_discord_pids(), **rec.status()}
 
-    @app.put("/api/settings")
-    def put_settings(data: dict):
-        return settings.save(data)
+    @app.post("/api/capture/start")
+    def capture_start():
+        try:
+            return rec.start()
+        except capture.CaptureError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.post("/api/capture/stop")
+    def capture_stop():
+        path = rec.stop()
+        job = None
+        if path is not None and settings.load()["auto_analyze"]:
+            job = _analyze(path)
+        return {**rec.status(), "saved": path.name if path else None, "job": job}
+
+    # --- Aufnahmen -----------------------------------------------------
+    def _rec_path(name: str) -> Path:
+        if Path(name).name != name or not name.endswith(".wav"):
+            raise HTTPException(400, "Ungültiger Dateiname")
+        p = paths.RECORDINGS_DIR / name
+        if not p.exists():
+            raise HTTPException(404, "Aufnahme nicht gefunden")
+        return p
+
+    def _analyze(path: Path) -> dict:
+        return jm.submit("analyze", f"Auswerten: {path.name}",
+                         lambda progress: analyzer(path, db, progress), ref=path.name)
+
+    @app.get("/api/recordings")
+    def list_recordings():
+        import soundfile as sf  # noqa: PLC0415
+
+        out = []
+        used = {c.get("recording") for v in db.list_voices() for c in v["clips"]}
+        for p in sorted(paths.RECORDINGS_DIR.glob("*.wav"), reverse=True):
+            if rec.running and rec.path == p:
+                continue
+            try:
+                seconds = round(sf.info(str(p)).duration, 1)
+            except Exception:  # noqa: BLE001
+                seconds = None
+            out.append({"name": p.name, "seconds": seconds, "mb": round(p.stat().st_size / 1e6, 1),
+                        "analyzed": p.name in used})
+        return out
+
+    @app.post("/api/recordings/{name}/analyze")
+    def analyze(name: str):
+        return _analyze(_rec_path(name))
+
+    @app.get("/api/recordings/{name}/audio")
+    def recording_audio(name: str):
+        return FileResponse(_rec_path(name), media_type="audio/wav")
+
+    @app.delete("/api/recordings/{name}")
+    def delete_recording(name: str):
+        _rec_path(name).unlink()
+        return {"ok": True}
+
+    # --- Jobs ----------------------------------------------------------
+    @app.get("/api/jobs")
+    def list_jobs():
+        return jm.list()
 
     # --- Stimmen -------------------------------------------------------
     def _voice_out(v: dict) -> dict:
-        return {**v, "emotions": emotions.summary(v["clips"]),
-                "clips": [{**c, "emotion_effective": emotions.clip_emotion(c)} for c in v["clips"]]}
+        clips = [{**c, "emotion_effective": emotions.clip_emotion(c)} for c in v["clips"]]
+        return {**{k: val for k, val in v.items() if k != "embedding"}, "emotions": emotions.summary(v["clips"]),
+                "clips": clips}
 
     @app.get("/api/voices")
     def list_voices():
         return [_voice_out(v) for v in db.list_voices()]
-
-    @app.patch("/api/voices/{vid}/clips/{idx}")
-    def patch_clip(vid: str, idx: int, patch: ClipPatch):
-        _check_emotion(patch.emotion)
-        v = db.set_clip_emotion(vid, idx, patch.emotion)
-        if v is None:
-            raise HTTPException(404, "Clip nicht gefunden")
-        return _voice_out(v)
-
-    @app.get("/api/voices/{vid}/clips/{idx}/audio")
-    def clip_audio(vid: str, idx: int):
-        v = db.get_voice(vid)
-        if v is None or not 0 <= idx < len(v["clips"]):
-            raise HTTPException(404, "Clip nicht gefunden")
-        f = paths.VOICES_DIR / v["clips"][idx]["file"]
-        if not f.exists():
-            raise HTTPException(404, "Audiodatei fehlt")
-        return FileResponse(f, media_type="audio/wav")
 
     @app.patch("/api/voices/{vid}")
     def patch_voice(vid: str, patch: VoicePatch):
@@ -156,6 +319,38 @@ def create_app(store: Store | None = None) -> FastAPI:
         if not db.delete_voice(vid):
             raise HTTPException(404, "Stimme nicht gefunden")
         return {"ok": True}
+
+    @app.post("/api/voices/{vid}/merge")
+    def merge_voice(vid: str, m: MergeIn):
+        v = db.merge_voices(vid, m.source)
+        if v is None:
+            raise HTTPException(404, "Stimme nicht gefunden")
+        return _voice_out(v)
+
+    @app.patch("/api/voices/{vid}/clips/{idx}")
+    def patch_clip(vid: str, idx: int, patch: ClipPatch):
+        _check_emotion(patch.emotion)
+        v = db.set_clip_emotion(vid, idx, patch.emotion)
+        if v is None:
+            raise HTTPException(404, "Clip nicht gefunden")
+        return _voice_out(v)
+
+    @app.delete("/api/voices/{vid}/clips/{idx}")
+    def delete_clip(vid: str, idx: int):
+        v = db.delete_clip(vid, idx)
+        if v is None:
+            raise HTTPException(404, "Clip nicht gefunden")
+        return _voice_out(v)
+
+    @app.get("/api/voices/{vid}/clips/{idx}/audio")
+    def clip_audio(vid: str, idx: int):
+        v = db.get_voice(vid)
+        if v is None or not 0 <= idx < len(v["clips"]):
+            raise HTTPException(404, "Clip nicht gefunden")
+        f = paths.VOICES_DIR / v["clips"][idx]["file"]
+        if not f.exists():
+            raise HTTPException(404, "Audiodatei fehlt")
+        return FileResponse(f, media_type="audio/wav")
 
     @app.post("/api/voices/demo")
     def demo_voice():
@@ -190,28 +385,33 @@ def create_app(store: Store | None = None) -> FastAPI:
                 other = db.phrase_with_hotkey(fields["hotkey"])
                 if other and other["id"] != pid:
                     raise HTTPException(409, f"{fields['hotkey']} ist schon belegt: \"{other['text']}\"")
+                if fields["hotkey"] == settings.load().get("stop_hotkey"):
+                    raise HTTPException(409, f"{fields['hotkey']} ist die Stopp-Kombi")
             else:
                 fields["hotkey"] = None
+        # Text/Stimme/Emotion geändert -> alte Vertonung passt nicht mehr
+        before = db.get_phrase(pid)
+        if before and any(k in fields and fields[k] != before.get(k) for k in ("text", "voice_id", "emotion")):
+            fields["stale"] = True
         p = db.update_phrase(pid, **fields)
         if p is None:
             raise HTTPException(404, "Satz nicht gefunden")
+        if "hotkey" in fields and state["hotkeys"] is not None:
+            reload_hotkeys()
         return p
 
     @app.delete("/api/phrases/{pid}")
     def delete_phrase(pid: str):
         if not db.delete_phrase(pid):
             raise HTTPException(404, "Satz nicht gefunden")
+        if state["hotkeys"] is not None:
+            reload_hotkeys()
         return {"ok": True}
-
-    # --- Platzhalter für Schritt 2-4 -----------------------------------
-    @app.post("/api/capture/start")
-    def capture_start():
-        raise HTTPException(501, "Discord-Mitschnitt kommt in Schritt 2.")
 
     @app.get("/api/phrases/{pid}/reference")
     def phrase_reference(pid: str):
         """Welcher Clip würde für diesen Satz (Stimme + Emotion) als Vorlage dienen?"""
-        p = next((x for x in db.list_phrases() if x["id"] == pid), None)
+        p = db.get_phrase(pid)
         if p is None:
             raise HTTPException(404, "Satz nicht gefunden")
         v = db.get_voice(p["voice_id"]) if p["voice_id"] else None
@@ -223,11 +423,69 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/api/phrases/{pid}/render")
     def render_phrase(pid: str):
-        raise HTTPException(501, "Vertonen kommt in Schritt 3.")
+        p = db.get_phrase(pid)
+        if p is None:
+            raise HTTPException(404, "Satz nicht gefunden")
+        v = db.get_voice(p["voice_id"]) if p.get("voice_id") else None
+        if v is None:
+            raise HTTPException(400, "Bitte zuerst eine Stimme wählen")
+        if not v["clips"]:
+            raise HTTPException(400, "Diese Stimme hat noch keine Clips")
+        snapshot = dict(p)
+
+        def run(progress):
+            name = f"{pid}.wav"
+            res = renderer(snapshot, v, cat(), paths.SOUNDS_DIR / name, progress)
+            db.update_phrase(pid, file=name, stale=False, rendered=res)
+            if state["router"] is not None:
+                state["router"]._cache.pop(str(paths.SOUNDS_DIR / name), None)
+            return res
+
+        return jm.submit("render", f"Vertonen: {p['text'][:40]}", run, ref=pid)
+
+    @app.get("/api/phrases/{pid}/audio")
+    def phrase_audio(pid: str):
+        p = db.get_phrase(pid)
+        if p is None or not p.get("file") or not (paths.SOUNDS_DIR / p["file"]).exists():
+            raise HTTPException(404, "Noch nicht vertont")
+        return FileResponse(paths.SOUNDS_DIR / p["file"], media_type="audio/wav")
 
     @app.post("/api/phrases/{pid}/play")
     def play_phrase(pid: str):
-        raise HTTPException(501, "Abspielen in Discord kommt in Schritt 4.")
+        p = db.get_phrase(pid)
+        if p is None:
+            raise HTTPException(404, "Satz nicht gefunden")
+        try:
+            return {"playing": play_phrase_now(p)}
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+
+    # --- Audio-Ausgabe -------------------------------------------------
+    @app.get("/api/audio/devices")
+    def audio_devices():
+        try:
+            from .playback.router import list_devices  # noqa: PLC0415
+
+            return list_devices()
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(503, f"Audiogeräte nicht verfügbar: {e}") from e
+
+    @app.post("/api/audio/start")
+    def audio_start():
+        try:
+            return router().start()
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(409, str(e)) from e
+
+    @app.post("/api/audio/stop")
+    def audio_stop():
+        router().stop()
+        return router().status()
+
+    @app.post("/api/audio/stop_clips")
+    def audio_stop_clips():
+        router().stop_all()
+        return {"ok": True}
 
     # --- WebUI ---------------------------------------------------------
     @app.get("/")

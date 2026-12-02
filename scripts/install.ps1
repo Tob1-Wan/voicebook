@@ -142,13 +142,20 @@ if ($LASTEXITCODE -ne 0) { Fail "PyTorch-GPU-Test fehlgeschlagen. Treiber aktual
 
 # --- 6. Modelle vorab laden -------------------------------------------------
 if (-not $SkipModels) {
-    Step "Lade Qwen3-TTS-Modell (einmalig, einige GB)"
+    Step "Lade KI-Modelle (einmalig, einige GB): Qwen3-TTS, Whisper, emotion2vec"
     $env:VOICEBOOK_ROOT = $Root
     Push-Location $Root
-    & $Py -c "from voicebook import system; from huggingface_hub import snapshot_download as d; m = system.recommended_tts_model(system.gpu_info()['vram_gb']); print('Modell:', m); d(m)"
+    & $Py -m voicebook.prefetch
     $rc = $LASTEXITCODE
     Pop-Location
-    if ($rc -ne 0) { Write-Host "Modell-Download fehlgeschlagen, wird beim ersten Vertonen erneut versucht." -ForegroundColor Yellow }
+    if ($rc -ne 0) { Write-Host "Modell-Download unvollständig, fehlende Modelle werden beim ersten Gebrauch geladen." -ForegroundColor Yellow }
+}
+
+# --- 7. Virtuelles Kabel prüfen ---------------------------------------------
+& $Py -c "from voicebook.playback.router import list_devices as l; import sys; sys.exit(0 if l()['cable'] else 1)" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "`nHinweis: Kein virtuelles Kabel gefunden. Für die Ausgabe in Discord bitte VB-CABLE installieren:" -ForegroundColor Yellow
+    Write-Host "  https://vb-audio.com/Cable/  (ZIP entpacken, VBCABLE_Setup_x64.exe als Admin ausführen, neu starten)" -ForegroundColor Yellow
 }
 
 # Cache aufräumen, spart mehrere GB

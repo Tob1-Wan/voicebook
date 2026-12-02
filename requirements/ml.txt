@@ -1,4 +1,7 @@
 # KI-Teil. torch/torchaudio installiert der Installer vorher passend zur GPU
 # (CUDA-Build aus dem PyTorch-Index), deshalb stehen sie hier nicht drin.
-qwen-tts>=0.1.1
+qwen-tts>=0.1.1          # Voice Cloning (bringt transformers für Whisper mit)
 huggingface_hub>=0.25
+proc-tap>=1.1            # Mitschnitt nur vom Discord-Prozess (WASAPI Process Loopback)
+silero-vad>=5.1          # Sprache/Stille erkennen
+scikit-learn>=1.4        # Stimmen clustern (Sprecherzahl automatisch)

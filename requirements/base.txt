@@ -1,7 +1,9 @@
-# Kern: WebUI/Backend, läuft auch ohne GPU
+# Kern: WebUI/Backend, Audio-Ein-/Ausgabe (läuft auch ohne GPU)
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.7
 numpy>=1.26
+scipy>=1.11
 soundfile>=0.12
+sounddevice>=0.5
 psutil>=5.9

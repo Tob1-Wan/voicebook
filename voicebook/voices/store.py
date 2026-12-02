@@ -41,16 +41,22 @@ class Store:
     def get_voice(self, vid: str) -> dict | None:
         return self._data["voices"].get(vid)
 
-    def add_voice(self, name: str | None = None, clips: list[dict] | None = None) -> dict:
+    def add_voice(self, name: str | None = None, clips: list[dict] | None = None,
+                  embedding: list[float] | None = None, embedding_n: int = 0) -> dict:
         with self._lock:
             vid = uuid.uuid4().hex[:12]
-            n = len(self._data["voices"]) + 1
+            names = {v["name"] for v in self._data["voices"].values()}
+            n = 1
+            while f"Sprecher {n}" in names:
+                n += 1
             voice = {
                 "id": vid,
                 "name": name or f"Sprecher {n}",
                 "status": "detected",  # detected -> confirmed
                 # [{file, start, end, text, emotion_auto, emotion_score, emotion}]
                 "clips": clips or [],
+                "embedding": embedding,  # Sprecher-Merkmal (Mittelwert), zum Wiedererkennen
+                "embedding_n": embedding_n,
                 "created": time.time(),
             }
             self._data["voices"][vid] = voice
@@ -76,12 +82,81 @@ class Store:
             self._save()
             return v
 
+    def add_clip(self, vid: str, clip: dict) -> None:
+        with self._lock:
+            self._data["voices"][vid]["clips"].append(clip)
+            self._save()
+
+    def merge_embedding(self, vid: str, emb: list[float], n: int) -> None:
+        with self._lock:
+            v = self._data["voices"][vid]
+            old, m = v.get("embedding"), v.get("embedding_n") or 0
+            if old is None or m == 0:
+                v["embedding"], v["embedding_n"] = emb, n
+            else:
+                v["embedding"] = [(a * m + b * n) / (m + n) for a, b in zip(old, emb)]
+                v["embedding_n"] = m + n
+            self._save()
+
+    def remove_recording_clips(self, recording: str) -> None:
+        """Vor erneuter Auswertung: alte Clips dieser Aufnahme entfernen. Erkannte
+        (unbestätigte) Stimmen, die dadurch leer werden, verschwinden ganz."""
+        with self._lock:
+            for vid, v in list(self._data["voices"].items()):
+                keep = [c for c in v["clips"] if c.get("recording") != recording]
+                for c in v["clips"]:
+                    if c.get("recording") == recording:
+                        (paths.VOICES_DIR / c["file"]).unlink(missing_ok=True)
+                v["clips"] = keep
+                if not keep and v["status"] == "detected" and v.get("embedding") is not None:
+                    del self._data["voices"][vid]
+            self._save()
+
+    def delete_clip(self, vid: str, idx: int) -> dict | None:
+        with self._lock:
+            v = self._data["voices"].get(vid)
+            if v is None or not 0 <= idx < len(v["clips"]):
+                return None
+            c = v["clips"].pop(idx)
+            if c.get("file") and c["file"] != "demo.wav":
+                (paths.VOICES_DIR / c["file"]).unlink(missing_ok=True)
+            self._save()
+            return v
+
+    def merge_voices(self, target: str, source: str) -> dict | None:
+        """Zwei Stimmen sind dieselbe Person: Clips und Merkmal zusammenführen."""
+        with self._lock:
+            t, s = self._data["voices"].get(target), self._data["voices"].get(source)
+            if t is None or s is None or target == source:
+                return None
+            t["clips"].extend(s["clips"])
+            if s.get("embedding") is not None:
+                m, n = t.get("embedding_n") or 0, s.get("embedding_n") or 1
+                if t.get("embedding") is None or m == 0:
+                    t["embedding"], t["embedding_n"] = s["embedding"], n
+                else:
+                    t["embedding"] = [(a * m + b * n) / (m + n) for a, b in zip(t["embedding"], s["embedding"])]
+                    t["embedding_n"] = m + n
+            for p in self._data["phrases"].values():
+                if p.get("voice_id") == source:
+                    p["voice_id"] = target
+            del self._data["voices"][source]
+            self._save()
+            return t
+
     def delete_voice(self, vid: str) -> bool:
         with self._lock:
-            ok = self._data["voices"].pop(vid, None) is not None
-            if ok:
-                self._save()
-            return ok
+            v = self._data["voices"].pop(vid, None)
+            if v is None:
+                return False
+            for c in v["clips"]:
+                if c.get("file") and c["file"] != "demo.wav":
+                    (paths.VOICES_DIR / c["file"]).unlink(missing_ok=True)
+            for p in self._data["phrases"].values():
+                if p.get("voice_id") == vid:
+                    p["voice_id"] = None
+            self._save()
+            return True
 
     # --- Eigene Emotionen ----------------------------------------------
     def custom_emotions(self) -> dict[str, dict]:
@@ -124,6 +199,9 @@ class Store:
     def phrase_with_hotkey(self, hotkey: str) -> dict | None:
         return next((p for p in self._data["phrases"].values() if p.get("hotkey") == hotkey), None)
 
+    def get_phrase(self, pid: str) -> dict | None:
+        return self._data["phrases"].get(pid)
+
     def update_phrase(self, pid: str, **fields: Any) -> dict | None:
         with self._lock:
             p = self._data["phrases"].get(pid)
@@ -135,7 +213,10 @@ class Store:
 
     def delete_phrase(self, pid: str) -> bool:
         with self._lock:
-            ok = self._data["phrases"].pop(pid, None) is not None
-            if ok:
-                self._save()
-            return ok
+            p = self._data["phrases"].pop(pid, None)
+            if p is None:
+                return False
+            if p.get("file"):
+                (paths.SOUNDS_DIR / p["file"]).unlink(missing_ok=True)
+            self._save()
+            return True

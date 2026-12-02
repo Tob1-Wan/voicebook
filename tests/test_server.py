@@ -9,7 +9,7 @@ from voicebook.voices.store import Store
 
 
 def client(tmp_path):
-    return TestClient(create_app(Store(tmp_path / "db.json")))
+    return TestClient(create_app(Store(tmp_path / "db.json"), autostart=False))
 
 
 def test_status_and_ui(tmp_path):
@@ -37,7 +37,7 @@ def test_phrases_and_persistence(tmp_path):
     c.patch(f"/api/phrases/{p['id']}", json={"hotkey": "Ctrl+F1"})
     again = Store(tmp_path / "db.json").list_phrases()
     assert again[0]["hotkey"] == "Ctrl+F1"
-    assert c.post(f"/api/phrases/{p['id']}/render").status_code == 501
+    assert c.post(f"/api/phrases/{p['id']}/render").status_code == 400  # keine Stimme
 
 
 def test_raw_audio_is_untouched(tmp_path):

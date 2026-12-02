@@ -10,8 +10,21 @@ DEFAULTS: dict[str, Any] = {
     "port": 7861,
     "open_browser": True,
     "tts_model": "auto",  # "auto" = nach VRAM, sonst HF-Modell-ID
-    "output_device": None,  # Schritt 4: z. B. "CABLE Input (VB-Audio Virtual Cable)"
-    "mic_device": None,
+    "asr_model": "auto",  # Whisper für die Transkripte der Clips
+    "language": "German",  # Sprache für Whisper und Qwen ("auto" möglich)
+    # Sprechertrennung
+    "speaker_threshold": 0.45,  # Kosinus-Abstand: kleiner = mehr verschiedene Stimmen
+    "max_clips_per_voice": 40,  # pro Aufnahme, die besten zuerst
+    "auto_analyze": True,  # nach dem Stoppen automatisch auswerten
+    # Ausgabe in Discord
+    "mic_device": None,  # Headset-Mikro (Name), None = Windows-Standard
+    "output_device": None,  # None = automatisch "CABLE Input"
+    "monitor_device": None,  # optional: Clips zusätzlich auf dem eigenen Kopfhörer
+    "mic_gain": 1.0,
+    "clip_gain": 1.0,
+    "monitor_gain": 0.6,
+    "router_autostart": True,
+    "stop_hotkey": None,  # Kombi, die alle laufenden Clips stoppt
 }
 
 
