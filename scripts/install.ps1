@@ -13,10 +13,12 @@
 
   Parameter:
     -SkipModels   Modelle nicht vorab herunterladen (passiert sonst beim ersten Vertonen)
+    -SkipCable    VB-CABLE nicht automatisch installieren
     -Reinstall    runtime\ löschen und neu aufsetzen
 #>
 param(
     [switch]$SkipModels,
+    [switch]$SkipCable,
     [switch]$Reinstall
 )
 
@@ -80,6 +82,17 @@ if ($LASTEXITCODE -ne 0) { Fail "Portables Python startet nicht. Bitte mit -Rein
 Get-ChildItem $PyDir -Recurse -Filter "EXTERNALLY-MANAGED" -ErrorAction SilentlyContinue | Remove-Item -Force
 
 function UvPip { & $Uv pip install --python $Py --break-system-packages @args | Out-Host; return $LASTEXITCODE }
+
+# --- 2b. Microsoft Visual C++ Runtime (braucht PyTorch unter Windows) ------
+$vc = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" -ErrorAction SilentlyContinue
+if (-not $vc -or $vc.Installed -ne 1) {
+    Step "Installiere Microsoft Visual C++ Runtime (Windows fragt nach Adminrechten)"
+    $vcExe = Join-Path $Runtime "vc_redist.x64.exe"
+    Invoke-WebRequest "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile $vcExe
+    $p = Start-Process $vcExe -ArgumentList "/install", "/quiet", "/norestart" -Verb RunAs -Wait -PassThru
+    Remove-Item $vcExe -ErrorAction SilentlyContinue
+    if ($p.ExitCode -notin 0, 1638, 3010) { Write-Host "VC++ Runtime: Exitcode $($p.ExitCode)" -ForegroundColor Yellow }
+}
 
 # --- 3. GPU erkennen und passendes PyTorch ---------------------------------
 Step "Erkenne Grafikkarte"
@@ -157,11 +170,43 @@ if (-not $SkipModels) {
     if ($rc -ne 0) { Write-Host "Modell-Download unvollständig, fehlende Modelle werden beim ersten Gebrauch geladen." -ForegroundColor Yellow }
 }
 
-# --- 7. Virtuelles Kabel prüfen ---------------------------------------------
-& $Py -c "from voicebook.playback.router import list_devices as l; import sys; sys.exit(0 if l()['cable'] else 1)" 2>$null
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "`nHinweis: Kein virtuelles Kabel gefunden. Für die Ausgabe in Discord bitte VB-CABLE installieren:" -ForegroundColor Yellow
-    Write-Host "  https://vb-audio.com/Cable/  (ZIP entpacken, VBCABLE_Setup_x64.exe als Admin ausführen, neu starten)" -ForegroundColor Yellow
+# --- 7. Virtuelles Kabel (VB-CABLE) ----------------------------------------
+# Ein Audiotreiber lässt sich nicht portabel mitliefern und darf laut VB-Audio
+# auch nicht einfach weitergegeben werden. Deshalb: offizielles Paket laden und
+# den Original-Installer starten (Windows fragt nach Adminrechten + Treiber-OK).
+function Test-Cable {
+    & $Py -c "from voicebook.playback.router import list_devices as l; import sys; sys.exit(0 if l()['cable'] else 1)" 2>$null
+    return ($LASTEXITCODE -eq 0)
+}
+if (-not $SkipCable -and -not (Test-Cable)) {
+    Step "Installiere VB-CABLE (virtuelles Mikrofon für Discord)"
+    Write-Host "Windows fragt gleich nach Adminrechten und ob der Treiber von VB-Audio installiert werden soll: beides bestätigen."
+    $cableDir = Join-Path $Runtime "vbcable"
+    $zip = Join-Path $Runtime "vbcable.zip"
+    $got = $false
+    foreach ($v in 45, 44, 43) {
+        try {
+            Invoke-WebRequest "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack$v.zip" -OutFile $zip
+            $got = $true; break
+        } catch { }
+    }
+    if ($got) {
+        Expand-Archive $zip -DestinationPath $cableDir -Force
+        Remove-Item $zip
+        $setup = Get-ChildItem $cableDir -Recurse -Filter "VBCABLE_Setup_x64.exe" | Select-Object -First 1
+        if ($setup) {
+            $p = Start-Process $setup.FullName -ArgumentList "-i", "-h" -Verb RunAs -Wait -PassThru
+            Start-Sleep -Seconds 3
+            if (Test-Cable) {
+                Write-Host "VB-CABLE installiert." -ForegroundColor Green
+            } else {
+                Write-Host "VB-CABLE ist installiert, wird aber erst nach einem Neustart sichtbar. Bitte PC neu starten." -ForegroundColor Yellow
+            }
+        }
+        Remove-Item -Recurse -Force $cableDir -ErrorAction SilentlyContinue
+    } else {
+        Write-Host "VB-CABLE konnte nicht geladen werden. Manuell: https://vb-audio.com/Cable/" -ForegroundColor Yellow
+    }
 }
 
 # Cache aufräumen, spart mehrere GB

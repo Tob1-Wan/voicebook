@@ -50,6 +50,8 @@ Windows-Kombis wie Alt+F4 und doppelt belegte Kombis werden abgelehnt.
 ## Installation (pro PC einmal)
 
 Voraussetzungen: Windows 10 (2004+) oder 11, aktueller NVIDIA-Treiber (mind. 570), Internet für die Erstinstallation.
+Alles andere holt der Installer: Python, PyTorch, Modelle, Microsoft-VC++-Runtime und VB-CABLE
+(die letzten beiden brauchen einmal Adminrechte, VB-CABLE zusätzlich ein Treiber-OK und evtl. einen Neustart).
 
 1. `Voicebook-x.y.z.zip` (unter *Actions → build → Artifacts* oder *Releases*) entpacken, z. B. nach `D:\Voicebook`.
 2. **`Installieren.bat`** doppelklicken. Lädt uv, ein eigenes Python 3.12, PyTorch passend zur GPU und das Qwen-Modell, alles in diesen Ordner (~10 GB).
@@ -60,7 +62,7 @@ Voraussetzungen: Windows 10 (2004+) oder 11, aktueller NVIDIA-Treiber (mind. 570
 | Hauptsystem | RTX 5070 Ti (Blackwell, 16 GB) | CUDA 13.0 bzw. 12.8 | Qwen3-TTS 1.7B Base |
 | Zweit-PC | RTX 3050 (Ampere) | CUDA 13.0 / 12.8 / 12.6 | Qwen3-TTS 0.6B Base |
 
-Optionen: `Installieren.bat -SkipModels` (Modell erst beim ersten Vertonen laden), `Installieren.bat -Reinstall` (Laufzeit neu aufsetzen, z. B. nach Treiber-Update).
+Optionen: `Installieren.bat -SkipCable` (VB-CABLE nicht installieren), `Installieren.bat -SkipModels` (Modell erst beim ersten Vertonen laden), `Installieren.bat -Reinstall` (Laufzeit neu aufsetzen, z. B. nach Treiber-Update).
 Das Modell lässt sich in `data\settings.json` über `"tts_model"` festlegen (`"auto"` = nach VRAM).
 
 ## Ordner

@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Installieren.bat
         shell: cmd
-        run: echo.| Installieren.bat -SkipModels
+        run: echo.| Installieren.bat -SkipModels -SkipCable
       - name: Laufzeit vorhanden
         shell: pwsh
         run: |
@@ -53,6 +53,16 @@ jobs:
         run: |
           runtime\uv\uv.exe pip install --python runtime\python\python.exe --break-system-packages -r requirements\dev.txt
           runtime\python\python.exe -m pytest -q
+      - name: VB-CABLE-Download erreichbar
+        shell: pwsh
+        run: |
+          $ok = $false
+          foreach ($v in 45, 44, 43) {
+            try { Invoke-WebRequest "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack$v.zip" -OutFile vb.zip; $ok = $true; Write-Host "Pack$v ok"; break } catch { Write-Host "Pack$v nicht da" }
+          }
+          if (-not $ok) { throw "kein VB-CABLE-Paket erreichbar" }
+          Expand-Archive vb.zip -DestinationPath vb
+          Get-ChildItem vb -Recurse -Filter "VBCABLE_Setup_x64.exe" | ForEach-Object { Write-Host "Setup gefunden:" $_.FullName }
       - name: Smoke-Test (Importe)
         shell: pwsh
         run: runtime\python\python.exe scripts\smoke_test.py
