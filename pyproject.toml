@@ -1,0 +1,11 @@
+[project]
+name = "voicebook"
+dynamic = ["version"]
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110

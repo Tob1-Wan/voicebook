@@ -1,0 +1,9 @@
+# Portable Laufzeit (wird vom Installer erzeugt)
+runtime/
+# Nutzerdaten: Aufnahmen, Stimmen, Modelle, Einstellungen
+data/
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voicebook</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Voicebook</h1>
+    <nav>
+      <button data-tab="voices" class="active">Stimmen</button>
+      <button data-tab="phrases">Sätze</button>
+      <button data-tab="system">System</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-voices" class="tab active">
+      <div class="bar">
+        <button id="btn-capture" title="Kommt in Schritt 2">Discord-Mitschnitt starten</button>
+        <button id="btn-demo" class="ghost">Test-Stimme anlegen</button>
+      </div>
+      <p class="hint">Erkannte Stimmen erscheinen hier. Klingt eine Stimme sauber, bestätigen und benennen, sonst löschen.</p>
+      <ul id="voice-list" class="list"></ul>
+    </section>
+
+    <section id="tab-phrases" class="tab">
+      <form id="phrase-form" class="bar">
+        <input id="phrase-text" placeholder="Satz, der vertont werden soll" required>
+        <select id="phrase-voice"></select>
+        <button type="submit">Hinzufügen</button>
+      </form>
+      <ul id="phrase-list" class="list"></ul>
+    </section>
+
+    <section id="tab-system" class="tab">
+      <pre id="status">lädt…</pre>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

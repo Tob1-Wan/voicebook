@@ -1,0 +1,4 @@
+# KI-Teil. torch/torchaudio installiert der Installer vorher passend zur GPU
+# (CUDA-Build aus dem PyTorch-Index), deshalb stehen sie hier nicht drin.
+qwen-tts>=0.1.1
+huggingface_hub>=0.25
