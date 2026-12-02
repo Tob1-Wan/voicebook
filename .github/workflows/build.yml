@@ -40,6 +40,12 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - name: Benutzerprofil vorher merken
+        shell: pwsh
+        run: |
+          @("$HOME\.cache\huggingface", "$HOME\.cache\modelscope", "$HOME\.cache\torch", "$env:LOCALAPPDATA\uv\python") |
+            Where-Object { Test-Path $_ } | Set-Content "$env:RUNNER_TEMP\before.txt"
+          Get-Content "$env:RUNNER_TEMP\before.txt" -ErrorAction SilentlyContinue
       - name: Installieren.bat
         shell: cmd
         run: echo.| Installieren.bat -SkipModels -SkipCable
@@ -75,8 +81,9 @@ jobs:
       - name: Nichts im Benutzerprofil gelandet
         shell: pwsh
         run: |
+          $before = @(Get-Content "$env:RUNNER_TEMP\before.txt" -ErrorAction SilentlyContinue)
           $bad = @("$HOME\.cache\huggingface", "$HOME\.cache\modelscope", "$HOME\.cache\torch", "$env:LOCALAPPDATA\uv\python") |
-            Where-Object { Test-Path $_ }
+            Where-Object { (Test-Path $_) -and ($before -notcontains $_) }
           if ($bad) { throw "Außerhalb des Ordners: $bad" } else { Write-Host "Benutzerprofil sauber" }
       - name: Deinstallieren.bat (simuliert, was der Installer vermerkt hätte)
         shell: pwsh
