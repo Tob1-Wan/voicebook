@@ -22,3 +22,10 @@ input { flex:1; }
 pre { background:var(--card); padding:1rem; border-radius:8px; overflow:auto; }
 #toast { position:fixed; bottom:1rem; right:1rem; background:var(--card); padding:.7rem 1rem; border-radius:8px; opacity:0; transition:opacity .2s; }
 #toast.show { opacity:1; }
+.list li { flex-wrap: wrap; }
+.clips { flex-basis:100%; display:none; margin:.4rem 0 0; padding:0; list-style:none; }
+.clips.open { display:grid; gap:.3rem; }
+.clips li { background:#2b2e3a; }
+.hotkey { width:11rem; flex:0 0 auto; text-align:center; cursor:pointer; }
+.hotkey.rec { border-color:var(--acc); box-shadow:0 0 0 2px var(--acc); }
+.warn { color:#faa61a; font-size:.8rem; }

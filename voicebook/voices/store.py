@@ -49,7 +49,8 @@ class Store:
                 "id": vid,
                 "name": name or f"Sprecher {n}",
                 "status": "detected",  # detected -> confirmed
-                "clips": clips or [],  # [{file, start, end, text}]
+                # [{file, start, end, text, emotion_auto, emotion_score, emotion}]
+                "clips": clips or [],
                 "created": time.time(),
             }
             self._data["voices"][vid] = voice
@@ -65,6 +66,16 @@ class Store:
             self._save()
             return v
 
+    def set_clip_emotion(self, vid: str, idx: int, emotion: str | None) -> dict | None:
+        """emotion=None setzt auf die automatische Erkennung zurück."""
+        with self._lock:
+            v = self._data["voices"].get(vid)
+            if v is None or not 0 <= idx < len(v["clips"]):
+                return None
+            v["clips"][idx]["emotion"] = emotion
+            self._save()
+            return v
+
     def delete_voice(self, vid: str) -> bool:
         with self._lock:
             ok = self._data["voices"].pop(vid, None) is not None
@@ -76,14 +87,17 @@ class Store:
     def list_phrases(self) -> list[dict]:
         return sorted(self._data["phrases"].values(), key=lambda p: p["created"])
 
-    def add_phrase(self, text: str, voice_id: str | None) -> dict:
+    def add_phrase(self, text: str, voice_id: str | None, emotion: str = "neutral") -> dict:
         with self._lock:
             pid = uuid.uuid4().hex[:12]
-            p = {"id": pid, "text": text, "voice_id": voice_id, "file": None,
-                 "hotkey": None, "created": time.time()}
+            p = {"id": pid, "text": text, "voice_id": voice_id, "emotion": emotion,
+                 "file": None, "hotkey": None, "created": time.time()}
             self._data["phrases"][pid] = p
             self._save()
             return p
+
+    def phrase_with_hotkey(self, hotkey: str) -> dict | None:
+        return next((p for p in self._data["phrases"].values() if p.get("hotkey") == hotkey), None)
 
     def update_phrase(self, pid: str, **fields: Any) -> dict | None:
         with self._lock:

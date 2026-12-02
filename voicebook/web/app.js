@@ -27,6 +27,16 @@ document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
 
 let voices = [];
 
+let emotions = [];
+const emoLabel = (id) => { const e = emotions.find((x) => x.id === id); return e ? `${e.emoji} ${e.label}` : id; };
+const emoSelect = (value, withAuto) => {
+  const s = el("select");
+  if (withAuto) s.append(el("option", { value: "", textContent: "automatisch" }));
+  for (const e of emotions) s.append(el("option", { value: e.id, textContent: `${e.emoji} ${e.label}` }));
+  s.value = value ?? ""; return s;
+};
+const openVoices = new Set();
+
 async function loadVoices() {
   voices = await api("GET", "/api/voices");
   const ul = $("#voice-list"); ul.replaceChildren();
@@ -40,12 +50,56 @@ async function loadVoices() {
     const del = el("button", { className: "danger", textContent: "Löschen" });
     del.onclick = async () => { await api("DELETE", `/api/voices/${v.id}`); loadAll(); };
     const badge = el("span", { className: "badge " + v.status,
-      textContent: `${v.status === "confirmed" ? "bestätigt" : "erkannt"} · ${v.clips.length} Clips` });
-    ul.append(el("li", {}, name, badge, confirm, del));
+      textContent: v.status === "confirmed" ? "bestätigt" : "erkannt" });
+    const emo = Object.entries(v.emotions).map(([k, n]) => `${emoLabel(k).split(" ")[0]} ${n}`).join("  ");
+    const toggle = el("button", { className: "ghost", textContent: `${v.clips.length} Clips  ${emo}` });
+    const clips = el("ul", { className: "clips" + (openVoices.has(v.id) ? " open" : "") });
+    toggle.onclick = () => { clips.classList.toggle("open");
+      clips.classList.contains("open") ? openVoices.add(v.id) : openVoices.delete(v.id); };
+    v.clips.forEach((c, i) => {
+      const play = el("button", { className: "ghost", textContent: "▶" });
+      play.onclick = () => new Audio(`/api/voices/${v.id}/clips/${i}/audio`).play().catch(() => toast("Audio fehlt"));
+      const sel = emoSelect(c.emotion, true);
+      sel.onchange = async () => { await api("PATCH", `/api/voices/${v.id}/clips/${i}`, { emotion: sel.value || null }); loadAll(); };
+      const auto = c.emotion_auto ? `erkannt: ${emoLabel(c.emotion_auto)} (${Math.round((c.emotion_score || 0) * 100)} %)` : "";
+      clips.append(el("li", {}, play,
+        el("span", { className: "grow", textContent: `${(c.end - c.start).toFixed(1)} s  ${c.text || ""}` }),
+        el("span", { className: "hint", textContent: auto }), sel));
+    });
+    ul.append(el("li", {}, name, badge, toggle, confirm, del, clips));
   }
-  const sel = $("#phrase-voice"); sel.replaceChildren(el("option", { value: "", textContent: "Stimme wählen" }));
+  const sel = $("#phrase-voice"); const keep = sel.value;
+  sel.replaceChildren(el("option", { value: "", textContent: "Stimme wählen" }));
   for (const v of voices.filter((v) => v.status === "confirmed"))
     sel.append(el("option", { value: v.id, textContent: v.name }));
+  sel.value = keep;
+}
+
+// --- Tastenkombis -------------------------------------------------------
+const MOD_CODES = ["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"];
+const pretty = (k) => (k || "").replace("Ctrl", "Strg").replace("Win", "Win").replace(/\+/g, " + ");
+
+function hotkeyField(p) {
+  const f = el("input", { className: "hotkey", readOnly: true, value: pretty(p.hotkey), placeholder: "Kombi festlegen" });
+  const save = async (combo) => {
+    try {
+      const r = await api("PATCH", `/api/phrases/${p.id}`, { hotkey: combo });
+      p.hotkey = r.hotkey; f.value = pretty(r.hotkey); if (combo) toast(`Belegt: ${pretty(r.hotkey)}`);
+    } catch (e) { toast(e.message); f.value = pretty(p.hotkey); }
+    f.blur();
+  };
+  f.onfocus = () => { f.classList.add("rec"); f.value = "Kombi drücken…"; };
+  f.onblur = () => { f.classList.remove("rec"); f.value = pretty(p.hotkey); };
+  f.onkeydown = (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (ev.code === "Escape") return f.blur();
+    if (!ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey && ["Backspace", "Delete"].includes(ev.code)) return save(null);
+    const mods = [ev.ctrlKey && "Ctrl", ev.altKey && "Alt", ev.shiftKey && "Shift", ev.metaKey && "Win"].filter(Boolean);
+    if (MOD_CODES.includes(ev.code)) { f.value = pretty(mods.join("+")) + " + …"; return; }
+    save([...mods, ev.code].join("+"));
+  };
+  f.onkeyup = (ev) => ev.preventDefault();
+  return f;
 }
 
 async function loadPhrases() {
@@ -56,13 +110,21 @@ async function loadPhrases() {
     const voice = voices.find((v) => v.id === p.voice_id);
     const render = el("button", { textContent: "Vertonen" });
     render.onclick = () => api("POST", `/api/phrases/${p.id}/render`).catch((e) => toast(e.message));
-    const key = el("input", { value: p.hotkey || "", placeholder: "Taste", style: "max-width:7rem;flex:0" });
-    key.onkeydown = (ev) => { ev.preventDefault(); key.value = [ev.ctrlKey && "Ctrl", ev.altKey && "Alt", ev.shiftKey && "Shift", ev.code].filter(Boolean).join("+"); };
-    key.onchange = key.onblur = () => api("PATCH", `/api/phrases/${p.id}`, { hotkey: key.value || null });
+    const emo = emoSelect(p.emotion || "neutral", false);
+    const warn = el("span", { className: "warn" });
+    const checkRef = async () => {
+      if (!voice) return;
+      const r = await api("GET", `/api/phrases/${p.id}/reference`);
+      warn.textContent = r.clip_index === null ? "Stimme hat noch keine Clips"
+        : r.exact ? "" : `kein ${emoLabel(p.emotion)}-Clip, nutzt ${emoLabel(r.emotion)}`;
+    };
+    emo.onchange = async () => { await api("PATCH", `/api/phrases/${p.id}`, { emotion: emo.value }); p.emotion = emo.value; checkRef(); };
+    checkRef();
+    const key = hotkeyField(p);
     const del = el("button", { className: "danger", textContent: "Löschen" });
     del.onclick = async () => { await api("DELETE", `/api/phrases/${p.id}`); loadPhrases(); };
     ul.append(el("li", {}, el("span", { className: "grow", textContent: p.text }),
-      el("span", { className: "badge", textContent: voice ? voice.name : "keine Stimme" }), key, render, del));
+      el("span", { className: "badge", textContent: voice ? voice.name : "keine Stimme" }), emo, warn, key, render, del));
   }
 }
 
@@ -70,13 +132,21 @@ async function loadStatus() {
   $("#status").textContent = JSON.stringify(await api("GET", "/api/status"), null, 2);
 }
 
-async function loadAll() { await loadVoices(); await loadPhrases(); }
+async function loadAll() {
+  if (!emotions.length) {
+    emotions = await api("GET", "/api/emotions");
+    const s = $("#phrase-emotion");
+    for (const e of emotions) s.append(el("option", { value: e.id, textContent: `${e.emoji} ${e.label}` }));
+  }
+  await loadVoices(); await loadPhrases();
+}
 
 $("#btn-demo").onclick = async () => { await api("POST", "/api/voices/demo"); loadAll(); };
 $("#btn-capture").onclick = () => api("POST", "/api/capture/start").catch((e) => toast(e.message));
 $("#phrase-form").onsubmit = async (ev) => {
   ev.preventDefault();
-  await api("POST", "/api/phrases", { text: $("#phrase-text").value, voice_id: $("#phrase-voice").value || null });
+  await api("POST", "/api/phrases", { text: $("#phrase-text").value,
+    voice_id: $("#phrase-voice").value || null, emotion: $("#phrase-emotion").value });
   $("#phrase-text").value = ""; loadPhrases();
 };
 

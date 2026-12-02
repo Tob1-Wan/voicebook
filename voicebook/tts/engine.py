@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 
-from .. import settings, system
+from .. import emotions, settings, system
 
 
 class TTSEngine:
@@ -48,7 +48,12 @@ class TTSEngine:
             self._model_id = self.model_id
             return self._model
 
-    def clone(self, text: str, ref_audio: str, ref_text: str | None, language: str = "German"):
+    def clone(self, text: str, voice: dict, emotion: str = "neutral", language: str = "German"):
+        """Emotion = Wahl des Referenz-Clips (siehe emotions.py), das Modell
+        übernimmt dessen Sprechweise im ICL-Modus (ref_audio + ref_text)."""
+        ref, _exact = emotions.pick_reference(voice["clips"], emotion)
+        if ref is None:
+            raise ValueError("Diese Stimme hat noch keine Clips")
         raise NotImplementedError("Vertonen kommt in Schritt 3.")
 
 

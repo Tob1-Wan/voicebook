@@ -1,0 +1,3 @@
+# Optional: automatische Emotionserkennung (emotion2vec+). Schlägt die
+# Installation fehl, läuft Voicebook trotzdem, Emotionen dann nur manuell.
+funasr>=1.2

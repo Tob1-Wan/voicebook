@@ -122,6 +122,10 @@ Step "Installiere Voicebook-Pakete"
 $rc = UvPip -r (Join-Path $Root "requirements\base.txt") -r (Join-Path $Root "requirements\ml.txt") -c $constraints
 if ($rc -ne 0) { Fail "Paketinstallation fehlgeschlagen." }
 
+Step "Installiere Emotionserkennung (optional)"
+$rc = UvPip -r (Join-Path $Root "requirements\emotion.txt") -c $constraints
+if ($rc -ne 0) { Write-Host "Emotionserkennung nicht installiert, Emotionen lassen sich dann nur manuell setzen." -ForegroundColor Yellow }
+
 # --- 5. Test -----------------------------------------------------------------
 Step "Prüfe GPU in PyTorch"
 & $Py -c @"

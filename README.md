@@ -4,14 +4,28 @@ Privates, lokales Voice-Cloning-Tool. **Nicht zur Veröffentlichung gedacht.**
 
 1. **Discord mitschneiden** – nur der Discord-Prozess (Per-App-Loopback), kein Bot, kein Spiel-Sound. *(Schritt 2)*
 2. **Stimmen automatisch trennen** – erkennt, wie viele Sprecher es sind, und schneidet Clips pro Stimme. In der WebUI bestätigen, benennen oder löschen. *(Schritt 2)*
-3. **Sätze vertonen** – Voice Cloning mit Qwen3-TTS aus den bestätigten Clips. *(Schritt 3)*
-4. **Soundboard** – Clips auf Tasten legen und zusammen mit dem Headset-Mikro über ein virtuelles Kabel in Discord abspielen. *(Schritt 4)*
+3. **Sätze vertonen** – Voice Cloning mit Qwen3-TTS aus den bestätigten Clips, wahlweise mit Emotion. *(Schritt 3)*
+4. **Soundboard** – Clips auf Tastenkombis (z. B. Strg+Shift+1, Alt+Numpad3) legen und zusammen mit dem Headset-Mikro über ein virtuelles Kabel in Discord abspielen. *(Schritt 4)*
 
 ## Grundregel Audio: keine Bearbeitung
 
 Die Stimmen sollen nach dem Klonen genauso klingen wie im Discord, auch mit schlechtem Mikro.
 Darum gibt es **kein Denoise, keine Normalisierung, keinen EQ/Kompressor und kein unnötiges Resampling**.
 Details: [`voicebook/audio/policy.py`](voicebook/audio/policy.py).
+
+## Emotionen
+
+Das Klon-Modell (Qwen3-TTS Base) hat keinen Emotions-Regler, es übernimmt Klang *und* Sprechweise
+aus dem Referenz-Clip. Deshalb bekommt jeder Clip einer Stimme eine Emotion (automatisch per
+emotion2vec+ erkannt, in der UI änderbar). Wählst du beim Satz z. B. „Wütend“, nimmt Voicebook einen
+wütenden Clip derselben Person als Vorlage. Gibt es keinen, fällt es auf „Neutral“ zurück und zeigt das an.
+Emotionen: Neutral, Fröhlich, Wütend, Traurig, Überrascht, Ängstlich, Angeekelt.
+
+## Tastenkombis
+
+Ins Feld klicken und die Kombi drücken. Erlaubt sind Strg/Alt/Shift/Win + eine Taste, oder F-Tasten
+und Numpad-Tasten allein. Einzelne Buchstaben/Zahlen (würden beim Tippen und Zocken auslösen),
+Windows-Kombis wie Alt+F4 und doppelt belegte Kombis werden abgelehnt.
 
 ## Installation (pro PC einmal)
 
