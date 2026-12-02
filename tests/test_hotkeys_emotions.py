@@ -72,3 +72,35 @@ def test_manual_emotion_overrides_auto(tmp_path):
     c.patch(f"/api/phrases/{p['id']}", json={"emotion": "fearful"})
     ref = c.get(f"/api/phrases/{p['id']}/reference").json()
     assert not ref["exact"] and ref["emotion"] == "neutral"
+
+
+def test_fallback_chain():
+    assert emotions.fallback_chain("annoyed") == ["annoyed", "angry", "neutral"]
+    assert emotions.fallback_chain("happy") == ["happy", "neutral"]
+    assert emotions.fallback_chain(None) == ["neutral"]
+    clips = [clip("neutral", 7), clip("angry", 8)]
+    ref, exact = emotions.pick_reference(clips, "annoyed")
+    assert ref is clips[1] and not exact  # genervt -> wütend
+    clips.append(clip("annoyed", 6, auto=False))
+    ref, exact = emotions.pick_reference(clips, "annoyed")
+    assert ref is clips[2] and exact
+
+
+def test_custom_emotions(tmp_path):
+    c = TestClient(create_app(Store(tmp_path / "db.json")))
+    ids = {e["id"] for e in c.get("/api/emotions").json()}
+    assert {"neutral", "annoyed", "sarcastic", "laughing"} <= ids
+    e = c.post("/api/emotions", json={"label": "Beleidigt", "emoji": "😾", "fallback": "sad"}).json()
+    assert e["custom"] and e["fallback"] == "sad"
+    assert c.post("/api/emotions", json={"label": "beleidigt"}).status_code == 409
+    assert c.post("/api/emotions", json={"label": "X", "fallback": "annoyed"}).status_code == 400
+
+    v = c.post("/api/voices/demo").json()
+    c.patch(f"/api/voices/{v['id']}/clips/0", json={"emotion": e["id"]})
+    p = c.post("/api/phrases", json={"text": "Pff", "voice_id": v["id"], "emotion": e["id"]}).json()
+    assert c.get(f"/api/phrases/{p['id']}/reference").json()["exact"]
+
+    assert c.delete(f"/api/emotions/{e['id']}").status_code == 200
+    assert c.delete("/api/emotions/annoyed").status_code == 404  # eingebaute bleiben
+    assert c.get("/api/voices").json()[0]["clips"][0]["emotion"] is None
+    assert c.get("/api/phrases").json()[0]["emotion"] == "neutral"

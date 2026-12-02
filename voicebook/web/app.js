@@ -29,12 +29,44 @@ let voices = [];
 
 let emotions = [];
 const emoLabel = (id) => { const e = emotions.find((x) => x.id === id); return e ? `${e.emoji} ${e.label}` : id; };
+const EMO_GROUPS = [["Grund (automatisch erkannt)", (e) => e.auto], ["Fein", (e) => !e.auto && !e.custom],
+  ["Eigene", (e) => e.custom]];
+function fillEmotions(s) {
+  for (const [label, test] of EMO_GROUPS) {
+    const list = emotions.filter(test);
+    if (!list.length) continue;
+    const g = el("optgroup", { label });
+    for (const e of list) g.append(el("option", { value: e.id, textContent: `${e.emoji} ${e.label}` }));
+    s.append(g);
+  }
+}
 const emoSelect = (value, withAuto) => {
   const s = el("select");
   if (withAuto) s.append(el("option", { value: "", textContent: "automatisch" }));
-  for (const e of emotions) s.append(el("option", { value: e.id, textContent: `${e.emoji} ${e.label}` }));
+  fillEmotions(s);
   s.value = value ?? ""; return s;
 };
+
+async function loadEmotions() {
+  emotions = await api("GET", "/api/emotions");
+  const ps = $("#phrase-emotion"); const keep = ps.value || "neutral";
+  ps.replaceChildren(); fillEmotions(ps); ps.value = keep;
+  const fb = $("#emotion-fallback"); fb.replaceChildren();
+  for (const e of emotions.filter((e) => e.auto))
+    fb.append(el("option", { value: e.id, textContent: `Ersatz: ${e.emoji} ${e.label}` }));
+  const ul = $("#emotion-list"); ul.replaceChildren();
+  for (const e of emotions) {
+    const kind = e.auto ? "automatisch erkannt" : `manuell · Ersatz: ${emoLabel(e.fallback)}`;
+    const li = el("li", {}, el("span", { className: "grow", textContent: `${e.emoji} ${e.label}` }),
+      el("span", { className: "badge", textContent: kind }));
+    if (e.custom) {
+      const del = el("button", { className: "danger", textContent: "Löschen" });
+      del.onclick = async () => { await api("DELETE", `/api/emotions/${e.id}`); loadAll(true); };
+      li.append(del);
+    }
+    ul.append(li);
+  }
+}
 const openVoices = new Set();
 
 async function loadVoices() {
@@ -132,14 +164,19 @@ async function loadStatus() {
   $("#status").textContent = JSON.stringify(await api("GET", "/api/status"), null, 2);
 }
 
-async function loadAll() {
-  if (!emotions.length) {
-    emotions = await api("GET", "/api/emotions");
-    const s = $("#phrase-emotion");
-    for (const e of emotions) s.append(el("option", { value: e.id, textContent: `${e.emoji} ${e.label}` }));
-  }
+async function loadAll(reloadEmotions = false) {
+  if (reloadEmotions || !emotions.length) await loadEmotions();
   await loadVoices(); await loadPhrases();
 }
+
+$("#emotion-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("POST", "/api/emotions", { label: $("#emotion-label").value,
+      emoji: $("#emotion-emoji").value, fallback: $("#emotion-fallback").value });
+    $("#emotion-label").value = ""; $("#emotion-emoji").value = ""; loadAll(true);
+  } catch (e) { toast(e.message); }
+};
 
 $("#btn-demo").onclick = async () => { await api("POST", "/api/voices/demo"); loadAll(); };
 $("#btn-capture").onclick = () => api("POST", "/api/capture/start").catch((e) => toast(e.message));

@@ -17,18 +17,62 @@ import threading
 
 import numpy as np
 
-# Reihenfolge = Anzeige in der UI
-EMOTIONS: dict[str, str] = {
-    "neutral": "Neutral",
-    "happy": "Fröhlich",
-    "angry": "Wütend",
-    "sad": "Traurig",
-    "surprised": "Überrascht",
-    "fearful": "Ängstlich",
-    "disgusted": "Angeekelt",
+# Grund-Emotionen: werden automatisch erkannt (emotion2vec+ kennt genau diese)
+BASE: dict[str, tuple[str, str]] = {
+    "neutral": ("Neutral", "😐"),
+    "happy": ("Fröhlich", "😄"),
+    "angry": ("Wütend", "😠"),
+    "sad": ("Traurig", "😢"),
+    "surprised": ("Überrascht", "😲"),
+    "fearful": ("Ängstlich", "😨"),
+    "disgusted": ("Angeekelt", "🤢"),
 }
-EMOJI = {"neutral": "😐", "happy": "😄", "angry": "😠", "sad": "😢", "surprised": "😲",
-         "fearful": "😨", "disgusted": "🤢"}
+
+# Feinere Emotionen: setzt du per Hand an Clips. Fehlt ein passender Clip,
+# wird die Grund-Emotion in Klammern genommen (genervt -> wütend -> neutral).
+EXTRA: dict[str, tuple[str, str, str]] = {
+    "annoyed": ("Genervt", "😒", "angry"),
+    "shouting": ("Schreiend", "📢", "angry"),
+    "frustrated": ("Frustriert", "😤", "angry"),
+    "sarcastic": ("Sarkastisch", "🙄", "neutral"),
+    "bored": ("Gelangweilt", "🥱", "neutral"),
+    "tired": ("Müde", "😪", "sad"),
+    "disappointed": ("Enttäuscht", "😞", "sad"),
+    "whispering": ("Flüsternd", "🤫", "neutral"),
+    "relaxed": ("Entspannt", "😌", "neutral"),
+    "excited": ("Aufgeregt", "🤩", "happy"),
+    "laughing": ("Lachend", "😂", "happy"),
+    "proud": ("Stolz", "😎", "happy"),
+    "affectionate": ("Liebevoll", "🥰", "happy"),
+    "confused": ("Verwirrt", "😕", "surprised"),
+    "shocked": ("Schockiert", "😱", "surprised"),
+    "nervous": ("Nervös", "😬", "fearful"),
+}
+
+
+def catalog(custom: dict[str, dict] | None = None) -> dict[str, dict]:
+    """Alle Emotionen: Grund + fein + selbst angelegte (aus dem Speicher)."""
+    out = {k: {"id": k, "label": l, "emoji": e, "fallback": None, "auto": True, "custom": False}
+           for k, (l, e) in BASE.items()}
+    out.update({k: {"id": k, "label": l, "emoji": e, "fallback": f, "auto": False, "custom": False}
+                for k, (l, e, f) in EXTRA.items()})
+    for k, c in (custom or {}).items():
+        out[k] = {"id": k, "label": c["label"], "emoji": c.get("emoji") or "🎭",
+                  "fallback": c.get("fallback") or "neutral", "auto": False, "custom": True}
+    return out
+
+
+def fallback_chain(emotion: str | None, cat: dict[str, dict] | None = None) -> list[str]:
+    cat = cat or catalog()
+    chain: list[str] = []
+    e = emotion or "neutral"
+    while e and e not in chain:
+        chain.append(e)
+        e = (cat.get(e) or {}).get("fallback")
+    if "neutral" not in chain:
+        chain.append("neutral")
+    return chain
+
 
 MODEL_ID = "emotion2vec/emotion2vec_plus_large"
 MIN_SCORE = 0.45  # darunter gilt ein Clip als "neutral"
@@ -50,11 +94,12 @@ def summary(clips: list[dict]) -> dict[str, int]:
     return out
 
 
-def pick_reference(clips: list[dict], emotion: str | None) -> tuple[dict | None, bool]:
+def pick_reference(clips: list[dict], emotion: str | None,
+                   cat: dict[str, dict] | None = None) -> tuple[dict | None, bool]:
     """Bester Referenz-Clip für eine Emotion.
 
-    Rückgabe: (Clip, exakt_gefunden). Fällt auf neutral und dann auf irgendeinen
-    Clip zurück, wenn es die Emotion für diese Stimme (noch) nicht gibt.
+    Rückgabe: (Clip, exakt_gefunden). Fällt über die Grund-Emotion auf neutral
+    und dann auf irgendeinen Clip zurück, wenn es die Emotion (noch) nicht gibt.
     """
     usable = [c for c in clips if c.get("text")] or clips  # ICL-Modus braucht Transkript
     if not usable:
@@ -68,7 +113,7 @@ def pick_reference(clips: list[dict], emotion: str | None) -> tuple[dict | None,
         confidence = 1.0 if c.get("emotion") else float(c.get("emotion_score") or 0.5)
         return confidence - 0.5 * length_penalty
 
-    for wanted in (emotion or "neutral", "neutral"):
+    for wanted in fallback_chain(emotion, cat):
         matches = [c for c in usable if clip_emotion(c) == wanted]
         if matches:
             return max(matches, key=score), wanted == (emotion or "neutral")
@@ -107,7 +152,7 @@ class EmotionDetector:
         best_label, best = "neutral", 0.0
         for label, s in zip(res["labels"], res["scores"]):
             key = self._labels.get(label) or label.split("/")[-1]
-            if key in EMOTIONS and s > best:
+            if key in BASE and s > best:
                 best_label, best = key, float(s)
         if best < MIN_SCORE:
             best_label = "neutral"

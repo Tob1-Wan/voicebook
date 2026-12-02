@@ -11,7 +11,7 @@ from typing import Any
 
 from .. import paths
 
-_EMPTY: dict[str, Any] = {"voices": {}, "phrases": {}, "keybinds": {}}
+_EMPTY: dict[str, Any] = {"voices": {}, "phrases": {}, "keybinds": {}, "emotions": {}}
 
 
 class Store:
@@ -82,6 +82,31 @@ class Store:
             if ok:
                 self._save()
             return ok
+
+    # --- Eigene Emotionen ----------------------------------------------
+    def custom_emotions(self) -> dict[str, dict]:
+        return self._data["emotions"]
+
+    def add_emotion(self, eid: str, label: str, emoji: str | None, fallback: str) -> dict:
+        with self._lock:
+            e = {"label": label, "emoji": emoji, "fallback": fallback}
+            self._data["emotions"][eid] = e
+            self._save()
+            return e
+
+    def delete_emotion(self, eid: str) -> bool:
+        with self._lock:
+            if self._data["emotions"].pop(eid, None) is None:
+                return False
+            for v in self._data["voices"].values():  # Clips zurück auf automatisch
+                for c in v["clips"]:
+                    if c.get("emotion") == eid:
+                        c["emotion"] = None
+            for p in self._data["phrases"].values():
+                if p.get("emotion") == eid:
+                    p["emotion"] = "neutral"
+            self._save()
+            return True
 
     # --- Sätze / Sounds ------------------------------------------------
     def list_phrases(self) -> list[dict]:

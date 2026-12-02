@@ -12,6 +12,7 @@
     <nav>
       <button data-tab="voices" class="active">Stimmen</button>
       <button data-tab="phrases">Sätze</button>
+      <button data-tab="emotions">Emotionen</button>
       <button data-tab="system">System</button>
     </nav>
   </header>
@@ -36,6 +37,18 @@
       <p class="hint">Tastenkombi: ins Feld klicken und Kombi drücken (z. B. Strg+Shift+1, Alt+Numpad3).
         Entf/Rücktaste löscht, Esc bricht ab. Die Emotion kommt aus einem passenden Clip der echten Stimme.</p>
       <ul id="phrase-list" class="list"></ul>
+    </section>
+
+    <section id="tab-emotions" class="tab">
+      <p class="hint">Grund-Emotionen werden automatisch erkannt. Feinere und eigene Emotionen weist du Clips
+        per Hand zu. Fehlt einer Stimme ein passender Clip, nimmt Voicebook die Ersatz-Emotion.</p>
+      <form id="emotion-form" class="bar">
+        <input id="emotion-label" placeholder="Eigene Emotion, z. B. Beleidigt" required>
+        <input id="emotion-emoji" placeholder="Emoji" maxlength="4" style="flex:0 0 5rem">
+        <select id="emotion-fallback" title="Ersatz, wenn kein Clip da ist"></select>
+        <button type="submit">Anlegen</button>
+      </form>
+      <ul id="emotion-list" class="list"></ul>
     </section>
 
     <section id="tab-system" class="tab">

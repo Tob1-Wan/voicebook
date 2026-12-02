@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import platform
+import re
 import sys
 from pathlib import Path
 
@@ -41,14 +42,22 @@ class ClipPatch(BaseModel):
     emotion: str | None = None  # null = automatische Erkennung verwenden
 
 
-def _check_emotion(e: str | None) -> None:
-    if e is not None and e not in emotions.EMOTIONS:
-        raise HTTPException(400, f"Unbekannte Emotion: {e}")
+class EmotionIn(BaseModel):
+    label: str
+    emoji: str | None = None
+    fallback: str = "neutral"
 
 
 def create_app(store: Store | None = None) -> FastAPI:
     paths.ensure_dirs()
     db = store or Store()
+
+    def cat() -> dict[str, dict]:
+        return emotions.catalog(db.custom_emotions())
+
+    def _check_emotion(e: str | None) -> None:
+        if e is not None and e not in cat():
+            raise HTTPException(400, f"Unbekannte Emotion: {e}")
     app = FastAPI(title="Voicebook", version=__version__)
 
     # --- Status --------------------------------------------------------
@@ -67,7 +76,27 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.get("/api/emotions")
     def list_emotions():
-        return [{"id": k, "label": v, "emoji": emotions.EMOJI[k]} for k, v in emotions.EMOTIONS.items()]
+        return list(cat().values())
+
+    @app.post("/api/emotions")
+    def add_emotion(e: EmotionIn):
+        label = e.label.strip()
+        if not label:
+            raise HTTPException(400, "Name fehlt")
+        if any(x["label"].lower() == label.lower() for x in cat().values()):
+            raise HTTPException(409, f"Emotion '{label}' gibt es schon")
+        base = cat().get(e.fallback)
+        if base is None or not base["auto"]:
+            raise HTTPException(400, "Ersatz muss eine Grund-Emotion sein")
+        eid = "c_" + re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:24] or "c_emotion"
+        db.add_emotion(eid, label, (e.emoji or "").strip() or None, e.fallback)
+        return cat()[eid]
+
+    @app.delete("/api/emotions/{eid}")
+    def delete_emotion(eid: str):
+        if not db.delete_emotion(eid):
+            raise HTTPException(404, "Nur selbst angelegte Emotionen lassen sich löschen")
+        return {"ok": True}
 
     @app.post("/api/hotkeys/check")
     def check_hotkey(data: dict):
@@ -188,7 +217,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         v = db.get_voice(p["voice_id"]) if p["voice_id"] else None
         if v is None:
             return {"clip_index": None, "exact": False}
-        clip, exact = emotions.pick_reference(v["clips"], p.get("emotion"))
+        clip, exact = emotions.pick_reference(v["clips"], p.get("emotion"), cat())
         return {"clip_index": v["clips"].index(clip) if clip else None, "exact": exact,
                 "emotion": emotions.clip_emotion(clip) if clip else None}
 

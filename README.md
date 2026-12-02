@@ -19,7 +19,14 @@ Das Klon-Modell (Qwen3-TTS Base) hat keinen Emotions-Regler, es übernimmt Klang
 aus dem Referenz-Clip. Deshalb bekommt jeder Clip einer Stimme eine Emotion (automatisch per
 emotion2vec+ erkannt, in der UI änderbar). Wählst du beim Satz z. B. „Wütend“, nimmt Voicebook einen
 wütenden Clip derselben Person als Vorlage. Gibt es keinen, fällt es auf „Neutral“ zurück und zeigt das an.
-Emotionen: Neutral, Fröhlich, Wütend, Traurig, Überrascht, Ängstlich, Angeekelt.
+
+- **Grund-Emotionen** (automatisch erkannt): Neutral, Fröhlich, Wütend, Traurig, Überrascht, Ängstlich, Angeekelt
+- **Feine Emotionen** (per Hand an Clips, mit Ersatz): Genervt, Schreiend, Frustriert → Wütend ·
+  Sarkastisch, Gelangweilt, Flüsternd, Entspannt → Neutral · Müde, Enttäuscht → Traurig ·
+  Aufgeregt, Lachend, Stolz, Liebevoll → Fröhlich · Verwirrt, Schockiert → Überrascht · Nervös → Ängstlich
+- **Eigene Emotionen** im Tab „Emotionen“ anlegen (Name, Emoji, Ersatz-Emotion)
+
+Beispiel: Satz auf „Genervt“, die Stimme hat aber keinen genervten Clip → Voicebook nimmt einen wütenden, sonst einen neutralen.
 
 ## Tastenkombis
 
