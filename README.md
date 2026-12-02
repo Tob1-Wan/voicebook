@@ -65,6 +65,13 @@ Alles andere holt der Installer: Python, PyTorch, Modelle, Microsoft-VC++-Runtim
 Optionen: `Installieren.bat -SkipCable` (VB-CABLE nicht installieren), `Installieren.bat -SkipModels` (Modell erst beim ersten Vertonen laden), `Installieren.bat -Reinstall` (Laufzeit neu aufsetzen, z. B. nach Treiber-Update).
 Das Modell lässt sich in `data\settings.json` über `"tts_model"` festlegen (`"auto"` = nach VRAM).
 
+## Deinstallieren
+
+`Deinstallieren.bat` macht alles rückgängig, was die Installation außerhalb des Ordners verändert hat,
+aber nur, was Voicebook selbst installiert hat: VB-CABLE wird entfernt, die VC++-Runtime nach Rückfrage
+(viele Spiele brauchen sie). Python, Pakete, Modelle und Caches liegen ohnehin im Ordner, nichts im
+Benutzerprofil oder in der Registry. Danach den Ordner löschen, fertig.
+
 ## Ordner
 
 ```

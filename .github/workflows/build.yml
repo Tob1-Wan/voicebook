@@ -72,3 +72,16 @@ jobs:
         env:
           VOICEBOOK_DATA: ${{ runner.temp }}\vbdata
         run: runtime\python\python.exe scripts\smoke_test.py --models
+      - name: Nichts im Benutzerprofil gelandet
+        shell: pwsh
+        run: |
+          $bad = @("$HOME\.cache\huggingface", "$HOME\.cache\modelscope", "$HOME\.cache\torch", "$env:LOCALAPPDATA\uv\python") |
+            Where-Object { Test-Path $_ }
+          if ($bad) { throw "Außerhalb des Ordners: $bad" } else { Write-Host "Benutzerprofil sauber" }
+      - name: Deinstallieren.bat (simuliert, was der Installer vermerkt hätte)
+        shell: pwsh
+        run: |
+          '{"vbcable":"x","vcredist":"x"}' | Set-Content install-state.json
+          cmd /c "echo.| Deinstallieren.bat -Yes"
+          if ($LASTEXITCODE -ne 0) { throw "Deinstallation fehlgeschlagen" }
+          if (Test-Path install-state.json) { Get-Content install-state.json }

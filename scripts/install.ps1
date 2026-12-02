@@ -1,4 +1,4 @@
-﻿<#
+<#
   Voicebook One-Click-Installer (Windows 10 2004+ / Windows 11)
 
   Legt alles im Voicebook-Ordner an, nichts wird systemweit installiert:
@@ -38,6 +38,21 @@ $env:UV_PYTHON_INSTALL_DIR  = Join-Path $Runtime "pythons"
 $env:UV_LINK_MODE           = "copy"
 $env:UV_HTTP_TIMEOUT        = "300"
 $env:HF_HOME                = Join-Path $Data "models"
+$env:MODELSCOPE_CACHE       = Join-Path $Data "models\modelscope"
+$env:TORCH_HOME             = Join-Path $Data "models\torch"
+$env:XDG_CACHE_HOME         = Join-Path $Runtime "cache"
+$StateFile                  = Join-Path $Root "install-state.json"
+
+# Merkt sich, was außerhalb des Ordners installiert wurde (für Deinstallieren.bat).
+# Liegt nicht in runtime\, damit es ein -Reinstall übersteht.
+function Save-State($key) {
+    $state = @{}
+    if (Test-Path $StateFile) {
+        (Get-Content $StateFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $state[$_.Name] = $_.Value }
+    }
+    $state[$key] = (Get-Date).ToString("s")
+    $state | ConvertTo-Json | Set-Content -Encoding utf8 $StateFile
+}
 $env:PYTHONUTF8             = "1"
 
 function Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
@@ -91,7 +106,8 @@ if (-not $vc -or $vc.Installed -ne 1) {
     Invoke-WebRequest "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile $vcExe
     $p = Start-Process $vcExe -ArgumentList "/install", "/quiet", "/norestart" -Verb RunAs -Wait -PassThru
     Remove-Item $vcExe -ErrorAction SilentlyContinue
-    if ($p.ExitCode -notin 0, 1638, 3010) { Write-Host "VC++ Runtime: Exitcode $($p.ExitCode)" -ForegroundColor Yellow }
+    if ($p.ExitCode -in 0, 3010) { Save-State "vcredist" }
+    elseif ($p.ExitCode -ne 1638) { Write-Host "VC++ Runtime: Exitcode $($p.ExitCode)" -ForegroundColor Yellow }
 }
 
 # --- 3. GPU erkennen und passendes PyTorch ---------------------------------
@@ -196,6 +212,7 @@ if (-not $SkipCable -and -not (Test-Cable)) {
         $setup = Get-ChildItem $cableDir -Recurse -Filter "VBCABLE_Setup_x64.exe" | Select-Object -First 1
         if ($setup) {
             $p = Start-Process $setup.FullName -ArgumentList "-i", "-h" -Verb RunAs -Wait -PassThru
+            Save-State "vbcable"
             Start-Sleep -Seconds 3
             if (Test-Cable) {
                 Write-Host "VB-CABLE installiert." -ForegroundColor Green

@@ -14,12 +14,25 @@ RECORDINGS_DIR = DATA_DIR / "recordings"  # Rohmitschnitte aus Discord
 VOICES_DIR = DATA_DIR / "voices"  # erkannte Stimmen + Referenz-Clips
 SOUNDS_DIR = DATA_DIR / "sounds"  # vertonte Sätze (Soundboard)
 MODELS_DIR = DATA_DIR / "models"  # Hugging-Face-Cache (Qwen-Modelle)
+CACHE_DIR = APP_ROOT / "runtime" / "cache"  # sonstige Caches von Bibliotheken
 DB_FILE = DATA_DIR / "voicebook.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
+
+
+# Alle Downloads und Caches im portablen Ordner halten, nichts im Benutzerprofil
+# (~/.cache, AppData). Muss vor dem Import der KI-Bibliotheken passieren.
+CACHE_ENV = {
+    "HF_HOME": MODELS_DIR,  # Hugging Face (Qwen, Whisper, emotion2vec)
+    "MODELSCOPE_CACHE": MODELS_DIR / "modelscope",  # funasr/modelscope
+    "TORCH_HOME": MODELS_DIR / "torch",  # torch.hub
+    "XDG_CACHE_HOME": CACHE_DIR,  # sonstige Bibliotheken
+    "NUMBA_CACHE_DIR": CACHE_DIR / "numba",  # librosa
+    "MPLCONFIGDIR": CACHE_DIR / "matplotlib",
+}
+for _k, _v in CACHE_ENV.items():
+    os.environ.setdefault(_k, str(_v))
 
 
 def ensure_dirs() -> None:
     for d in (DATA_DIR, RECORDINGS_DIR, VOICES_DIR, SOUNDS_DIR, MODELS_DIR):
         d.mkdir(parents=True, exist_ok=True)
-    # Modelle im portablen Ordner halten statt im Benutzerprofil
-    os.environ.setdefault("HF_HOME", str(MODELS_DIR))

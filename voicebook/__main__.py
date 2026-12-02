@@ -5,9 +5,11 @@ from __future__ import annotations
 import threading
 import webbrowser
 
-import uvicorn
+from . import paths  # setzt die Cache-Ordner, bevor irgendetwas anderes lädt
 
-from . import paths, settings
+import uvicorn  # noqa: E402
+
+from . import settings  # noqa: E402
 from .server import create_app
 
 
