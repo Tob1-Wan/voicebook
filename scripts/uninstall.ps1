@@ -26,16 +26,13 @@ $PyDir     = Join-Path $Root "runtime\python"
 function Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
 
 function Invoke-Admin([string]$script) {
-    # Führt einen Block mit Adminrechten aus (eine Windows-Abfrage)
+    # Führt einen Block in einem eigenen PowerShell mit Adminrechten aus (eine Windows-Abfrage)
     $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
         [Security.Principal.WindowsBuiltInRole]::Administrator)
-    if ($isAdmin) {
-        & ([scriptblock]::Create($script))
-        return 0
-    }
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
-    $p = Start-Process powershell -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $enc `
-        -Verb RunAs -Wait -PassThru
+    $args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $enc)
+    if ($isAdmin) { $p = Start-Process powershell -ArgumentList $args -NoNewWindow -Wait -PassThru }
+    else { $p = Start-Process powershell -ArgumentList $args -Verb RunAs -Wait -PassThru }
     return $p.ExitCode
 }
 
