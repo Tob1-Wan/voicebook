@@ -58,15 +58,28 @@ class EmotionIn(BaseModel):
 
 def _default_analyzer(path: Path, store: Store, progress):
     from .analysis.pipeline import analyze_recording  # noqa: PLC0415
+    from .gpu_worker import RemoteBackend, get_worker  # noqa: PLC0415
 
-    return analyze_recording(path, store, progress)
+    w = get_worker()
+    if not w.running:
+        progress(0.01, "Starte KI (lädt Modelle auf die GPU)")
+    return analyze_recording(path, store, progress, backend=RemoteBackend(w))
 
 
 def _default_renderer(phrase: dict, voice: dict, cat: dict, out: Path, progress):
-    progress(0.1, "Lade Modell" if not engine.loaded else "Vertone")
-    res = engine.clone(phrase["text"], voice, phrase.get("emotion") or "neutral", cat, out)
+    from .gpu_worker import get_worker  # noqa: PLC0415
+
+    w = get_worker()
+    progress(0.1, "Starte KI und lade Modell" if not w.running else "Vertone")
+    res = w.call("clone", phrase["text"], voice, phrase.get("emotion") or "neutral", cat, out)
     res["message"] = f"{res['seconds']} s vertont"
     return res
+
+
+def _worker_status() -> dict:
+    from . import gpu_worker  # noqa: PLC0415
+
+    return gpu_worker._worker.status() if gpu_worker._worker else {"running": False, "busy": False, "unload_in_s": None}
 
 
 def _default_router():
@@ -145,6 +158,10 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
             state["router"].stop()
         if state["hotkeys"] is not None:
             state["hotkeys"].stop()
+        from . import gpu_worker  # noqa: PLC0415
+
+        if gpu_worker._worker:
+            gpu_worker._worker.shutdown()
 
     app = FastAPI(title="Voicebook", version=__version__, lifespan=lifespan)
 
@@ -164,7 +181,8 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
             "python": sys.version.split()[0],
             "os": platform.platform(),
             "gpu": system.gpu_info(),
-            "tts": {"model": engine.model_id, "loaded": engine.loaded},
+            "tts": {"model": engine.model_id},
+            "ki": _worker_status(),
             "capture": {"supported": capture.is_supported(), **rec.status()},
             "router": r.status() if r else {"running": False, "error": None},
             "hotkeys": {"registered": getattr(hk, "registered", {}),
@@ -300,6 +318,21 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
     def delete_recording(name: str):
         _rec_path(name).unlink()
         return {"ok": True}
+
+    # --- KI-Prozess -----------------------------------------------------
+    @app.get("/api/ki")
+    def ki_status():
+        return _worker_status()
+
+    @app.post("/api/ki/unload")
+    def ki_unload():
+        from . import gpu_worker  # noqa: PLC0415
+
+        if any(j["status"] in ("queued", "running") for j in jm.list()):
+            raise HTTPException(409, "Es läuft noch eine Auswertung oder Vertonung")
+        if gpu_worker._worker:
+            gpu_worker._worker.shutdown()
+        return _worker_status()
 
     # --- Jobs ----------------------------------------------------------
     @app.get("/api/jobs")

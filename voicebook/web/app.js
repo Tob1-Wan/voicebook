@@ -294,7 +294,7 @@ async function loadAudio() {
   fill("mic_device", devs.inputs, "Windows-Standard");
   fill("output_device", devs.outputs, devs.cable ? `automatisch (${devs.cable})` : "automatisch (kein Kabel gefunden!)");
   fill("monitor_device", devs.outputs, "nicht mithören");
-  for (const k of ["mic_gain", "clip_gain", "monitor_gain", "speaker_threshold", "language", "tts_model"])
+  for (const k of ["mic_gain", "clip_gain", "monitor_gain", "speaker_threshold", "language", "tts_model", "gpu_idle_unload_s"])
     f.elements[k].value = cfg[k];
   f.elements.router_autostart.value = String(cfg.router_autostart);
   f.elements.auto_analyze.value = String(cfg.auto_analyze);
@@ -309,7 +309,7 @@ $("#audio-form").onsubmit = async (ev) => {
   const f = ev.target.elements;
   const data = {};
   for (const k of ["mic_device", "output_device", "monitor_device", "language", "tts_model"]) data[k] = f[k].value || null;
-  for (const k of ["mic_gain", "clip_gain", "monitor_gain", "speaker_threshold"]) data[k] = parseFloat(f[k].value);
+  for (const k of ["mic_gain", "clip_gain", "monitor_gain", "speaker_threshold", "gpu_idle_unload_s"]) data[k] = parseFloat(f[k].value);
   data.router_autostart = f.router_autostart.value === "true";
   data.auto_analyze = f.auto_analyze.value === "true";
   data.tts_model = data.tts_model || "auto";
@@ -318,8 +318,20 @@ $("#audio-form").onsubmit = async (ev) => {
 };
 
 let routerOn = false;
+function showKi(k) {
+  const pill = $("#ki-pill");
+  pill.textContent = !k.running ? "KI aus (GPU frei)" : k.busy ? "KI rechnet" : `KI geladen, frei in ${k.unload_in_s} s`;
+  pill.className = "pill" + (k.running ? " on" : "");
+  pill.style.cursor = k.running && !k.busy ? "pointer" : "";
+}
+$("#ki-pill").onclick = async () => {
+  try { showKi(await api("POST", "/api/ki/unload")); toast("GPU freigegeben"); } catch (e) { toast(e.message); }
+};
+
 async function loadRouter() {
-  const s = (await api("GET", "/api/status")).router;
+  const st = await api("GET", "/api/status");
+  showKi(st.ki);
+  const s = st.router;
   routerOn = s.running;
   const pill = $("#router-pill");
   pill.textContent = s.running ? "Ausgabe an" : s.error ? "Ausgabe: Fehler" : "Ausgabe aus";
@@ -348,4 +360,4 @@ async function loadAll(reloadEmotions = false) {
 api("GET", "/api/status").then((s) => { $("#version").textContent = "v" + s.version; });
 loadAll(); loadCapture(); loadRecordings(); pollJobs(); loadRouter();
 setInterval(() => { if (capturing || document.querySelector("#tab-capture.active")) loadCapture(); }, 1000);
-setInterval(loadRouter, 5000);
+setInterval(loadRouter, 3000);

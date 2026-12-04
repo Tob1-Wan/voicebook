@@ -17,6 +17,7 @@
       <button data-tab="audio">Ausgabe</button>
       <button data-tab="system">System</button>
     </nav>
+    <span id="ki-pill" class="pill" title="KI-Prozess: belegt die GPU nur beim Auswerten/Vertonen">KI aus</span>
     <span id="router-pill" class="pill">Ausgabe aus</span>
   </header>
 
@@ -27,8 +28,8 @@
         <span id="rec-info" class="hint"></span>
         <div class="meter"><div id="rec-level"></div></div>
       </div>
-      <p class="hint">Es wird nur der Ton von Discord aufgenommen, keine Spiele, kein Mikro. Nach dem Stoppen werden
-        die Stimmen automatisch getrennt (abschaltbar unter Ausgabe/Einstellungen).</p>
+      <p class="hint">Es wird nur der Ton von Discord aufgenommen, keine Spiele, kein Mikro. Die Aufnahme braucht keine
+        GPU. Die KI startet erst, wenn du auf „Auswerten“ klickst, und gibt die GPU danach von selbst wieder frei.</p>
       <h3>Laufende Aufgaben</h3>
       <ul id="job-list" class="list"></ul>
       <h3>Aufnahmen</h3>
@@ -92,7 +93,9 @@
         <label>Mithör-Lautstärke <input name="monitor_gain" type="number" step="0.05" min="0" max="3"></label>
         <label>Stopp-Kombi <input name="stop_hotkey" class="hotkey" readonly placeholder="keine"></label>
         <label>Ausgabe beim Start <select name="router_autostart"><option value="true">an</option><option value="false">aus</option></select></label>
-        <label>Nach Aufnahme auswerten <select name="auto_analyze"><option value="true">ja</option><option value="false">nein</option></select></label>
+        <label>Nach Aufnahme auswerten <select name="auto_analyze"><option value="false">nein, nur auf Knopfdruck</option><option value="true">ja, sofort</option></select></label>
+        <label title="So lange bleiben die Modelle nach der letzten Aufgabe auf der GPU">GPU freigeben nach (Sekunden)
+          <input name="gpu_idle_unload_s" type="number" step="10" min="0" max="3600"></label>
         <label>Sprache <select name="language"><option>German</option><option>English</option><option value="auto">Automatisch</option></select></label>
         <label title="Kleiner = trennt feiner (mehr Stimmen), größer = fasst mehr zusammen">Stimmen-Trennschärfe
           <input name="speaker_threshold" type="number" step="0.05" min="0.1" max="0.9"></label>

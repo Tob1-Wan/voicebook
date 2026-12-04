@@ -98,8 +98,8 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
                              "emotion_score": score, "emotion": None})
         n_clips += 1
 
-    if backend is ml:
-        ml.release_analysis_models()
+    if hasattr(backend, "release_analysis_models"):
+        backend.release_analysis_models()  # Whisper/emotion2vec raus, der KI-Prozess endet danach ganz
     progress(1.0, "Fertig")
     return {"voices": len(voice_ids), "new_voices": len([1 for lab in voice_ids if lab not in mapping]),
             "clips": n_clips, "message": f"{len(voice_ids)} Stimmen, {n_clips} Clips"}

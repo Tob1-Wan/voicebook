@@ -15,7 +15,8 @@ DEFAULTS: dict[str, Any] = {
     # Sprechertrennung
     "speaker_threshold": 0.45,  # Kosinus-Abstand: kleiner = mehr verschiedene Stimmen
     "max_clips_per_voice": 40,  # pro Aufnahme, die besten zuerst
-    "auto_analyze": True,  # nach dem Stoppen automatisch auswerten
+    "auto_analyze": False,  # nach dem Stoppen automatisch auswerten (aus: nur auf Knopfdruck)
+    "gpu_idle_unload_s": 60,  # KI-Prozess so viele Sekunden nach der letzten Aufgabe beenden
     # Ausgabe in Discord
     "mic_device": None,  # Headset-Mikro (Name), None = Windows-Standard
     "output_device": None,  # None = automatisch "CABLE Input"
@@ -28,15 +29,23 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+SETTINGS_VERSION = 2
+
+
 def load() -> dict[str, Any]:
     data = dict(DEFAULTS)
     if paths.SETTINGS_FILE.exists():
-        data.update(json.loads(paths.SETTINGS_FILE.read_text(encoding="utf-8")))
+        stored = json.loads(paths.SETTINGS_FILE.read_text(encoding="utf-8"))
+        if stored.get("settings_version", 1) < 2:
+            # v2: KI nur noch auf Knopfdruck, damit beim Zocken nichts im Hintergrund rechnet
+            stored["auto_analyze"] = False
+        data.update(stored)
+    data["settings_version"] = SETTINGS_VERSION
     return data
 
 
 def save(data: dict[str, Any]) -> dict[str, Any]:
-    merged = {**load(), **{k: v for k, v in data.items() if k in DEFAULTS}}
+    merged = {**load(), **{k: v for k, v in data.items() if k in DEFAULTS}, "settings_version": SETTINGS_VERSION}
     paths.SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
     paths.SETTINGS_FILE.write_text(json.dumps(merged, indent=2), encoding="utf-8")
     return merged

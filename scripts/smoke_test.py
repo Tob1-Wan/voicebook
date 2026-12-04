@@ -77,7 +77,6 @@ def run_models() -> None:
 
     from voicebook import paths, settings
     from voicebook.analysis.pipeline import analyze_recording
-    from voicebook.tts.engine import engine
     from voicebook.voices.store import Store
 
     paths.ensure_dirs()
@@ -95,7 +94,10 @@ def run_models() -> None:
 
     t = time.time()
     out = paths.SOUNDS_DIR / "smoke.wav"
-    res = engine.clone("This is a short test of the voice cloning.", voice, "angry", out_path=out)
+    from voicebook.gpu_worker import RemoteBackend, get_worker
+
+    w = get_worker()
+    res = w.call("clone", "This is a short test of the voice cloning.", voice, "angry", None, out)
     print("Vertont:", res, f"{time.time() - t:.0f}s", flush=True)
     gen, gsr = sf.read(str(out), dtype="float32")
     assert gsr == res["sample_rate"] and len(gen) > gsr * 0.5, "Vertonung zu kurz"
@@ -111,12 +113,16 @@ def run_models() -> None:
     rec = paths.RECORDINGS_DIR / "discord_smoke.wav"
     sf.write(str(rec), np.stack([mono, mono], axis=1), 48000, subtype="FLOAT")
     t = time.time()
-    res = analyze_recording(rec, store, lambda p, m: print(f"  {p:4.0%} {m}", flush=True))
+    res = analyze_recording(rec, store, lambda p, m: print(f"  {p:4.0%} {m}", flush=True), backend=RemoteBackend(w))
     print("Auswertung:", res, f"{time.time() - t:.0f}s", flush=True)
     clips = [c for v in store.list_voices() for c in v["clips"] if c.get("recording") == rec.name]
     assert clips, "keine Clips geschnitten"
     print("Beispiel-Clip:", {k: clips[0][k] for k in ("start", "end", "text", "emotion_auto", "quality")}, flush=True)
     assert any(c["text"] for c in clips), "Whisper hat nichts erkannt"
+    assert w.running
+    w.shutdown()
+    assert not w.running, "KI-Prozess läuft nach shutdown noch"
+    print("KI-Prozess beendet, GPU frei", flush=True)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,14 @@ Die Stimmen sollen nach dem Klonen genauso klingen wie im Discord, auch mit schl
 Darum gibt es **kein Denoise, keine Normalisierung, keinen EQ/Kompressor und kein unnötiges Resampling**.
 Details: [`voicebook/audio/policy.py`](voicebook/audio/policy.py).
 
+## GPU nur bei Bedarf (zockt sich gut nebenbei)
+
+Das Hauptprogramm (WebUI, Mitschnitt, Soundboard, Tastenkombis) nutzt die GPU gar nicht. Alle KI-Modelle laufen
+in einem eigenen Prozess, der erst startet, wenn du **Auswerten** oder **Vertonen** klickst. 60 s nach der letzten
+Aufgabe (einstellbar) wird er beendet, dann ist der Grafikspeicher komplett frei. Oben rechts zeigt „KI aus / KI
+rechnet / KI geladen“ den Zustand, ein Klick darauf gibt die GPU sofort frei. Nach dem Mitschnitt wird
+standardmäßig nicht automatisch ausgewertet.
+
 ## Emotionen
 
 Das Klon-Modell (Qwen3-TTS Base) hat keinen Emotions-Regler, es übernimmt Klang *und* Sprechweise
