@@ -66,6 +66,16 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
         for a, b in diarize.split_turn(t.start, t.end):
             candidates.setdefault(t.label, []).append((q, a, b))
 
+    diag = {
+        "speech_s": round(sum(b - a for a, b in segments), 1),
+        "windows": len(windows),
+        "speakers_found": int(len(counts)),
+        "windows_per_speaker": [int(c) for c in counts],
+        "clips_per_speaker": [len(candidates.get(lab, [])) for lab in range(len(counts))],
+        "threshold": threshold, "n_speakers": n_speakers,
+    }
+    log.info("Auswertung %s: %s", path.name, diag)
+
     jobs = [(lab, c) for lab, cl in candidates.items() for c in sorted(cl, reverse=True)[:max_clips]]
     voice_ids: dict[int, str] = {}
     n_clips = 0
@@ -104,5 +114,9 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
     if hasattr(backend, "release_analysis_models"):
         backend.release_analysis_models()  # Whisper/emotion2vec raus, der KI-Prozess endet danach ganz
     progress(1.0, "Fertig")
+    lost = diag["speakers_found"] - len(voice_ids)
+    msg = f"{diag['speakers_found']} Sprecher erkannt, {len(voice_ids)} mit Clips ({n_clips} Clips)"
+    if lost:
+        msg += f", {lost} ohne brauchbaren Clip"
     return {"voices": len(voice_ids), "new_voices": len([1 for lab in voice_ids if lab not in mapping]),
-            "clips": n_clips, "message": f"{len(voice_ids)} Stimmen, {n_clips} Clips"}
+            "clips": n_clips, "diagnostics": diag, "message": msg}

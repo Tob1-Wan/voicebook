@@ -83,7 +83,9 @@ jobs:
         shell: pwsh
         env:
           VOICEBOOK_DATA: ${{ runner.temp }}\vbdata
-        run: runtime\python\python.exe scripts\eval_diarization.py
+        run: |
+          runtime\python\python.exe scripts\eval_diarization.py
+          runtime\python\python.exe scripts\eval_conversation.py
       - name: Nichts im Benutzerprofil gelandet
         shell: pwsh
         run: |
