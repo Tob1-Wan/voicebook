@@ -264,6 +264,10 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
         return p
 
     def _analyze(path: Path) -> dict:
+        busy = next((j for j in jm.list() if j["kind"] == "analyze" and j["ref"] == path.name
+                     and j["status"] in ("queued", "running")), None)
+        if busy:  # läuft schon, nicht doppelt auswerten
+            return busy
         return jm.submit("analyze", f"Auswerten: {path.name}",
                          lambda progress: analyzer(path, db, progress), ref=path.name)
 

@@ -257,3 +257,14 @@ def test_find_discord_root_pid(monkeypatch):
     monkeypatch.setattr(psutil, "process_iter", lambda *a, **k: iter(procs))
     assert capture.find_discord_pids() == [10, 11, 12]
     assert capture.find_discord_root_pid() == 10
+
+
+def test_reanalyze_same_recording_twice_in_a_row():
+    """Regression: Auto-Auswertung + manuelles 'Auswerten' derselben Aufnahme (KeyError)."""
+    store = Store()
+    rec = paths.RECORDINGS_DIR / "discord_twice.wav"
+    make_recording(rec)
+    analyze_recording(rec, store, backend=FakeBackend)
+    res = analyze_recording(rec, store, backend=FakeBackend)
+    assert res["voices"] == 2 and len(store.list_voices()) == 2
+    assert all(v["clips"] for v in store.list_voices())

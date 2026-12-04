@@ -48,6 +48,9 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
     labels = diarize.cluster(embs, threshold)
     cents = diarize.centroids(embs, labels)
     counts = np.bincount(labels)
+    # Alte Clips dieser Aufnahme zuerst entfernen (erneutes Auswerten). Dabei können
+    # Stimmen verschwinden, deshalb erst danach mit bekannten Stimmen abgleichen.
+    store.remove_recording_clips(path.name)
     existing = {v["id"]: np.asarray(v["embedding"], dtype=np.float32)
                 for v in store.list_voices() if v.get("embedding")}
     mapping = diarize.match_existing(cents, existing, threshold)
@@ -61,7 +64,6 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
         for a, b in diarize.split_turn(t.start, t.end):
             candidates.setdefault(t.label, []).append((q, a, b))
 
-    store.remove_recording_clips(path.name)
     jobs = [(lab, c) for lab, cl in candidates.items() for c in sorted(cl, reverse=True)[:max_clips]]
     voice_ids: dict[int, str] = {}
     n_clips = 0
@@ -69,6 +71,8 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
         progress(0.55 + 0.43 * k / max(1, len(jobs)), f"Clip {k + 1}/{len(jobs)}: Text und Emotion")
         if lab not in voice_ids:
             vid = mapping.get(lab)
+            if vid is not None and store.get_voice(vid) is None:  # inzwischen gelöscht
+                vid = None
             if vid is None:
                 vid = store.add_voice(embedding=cents[lab].tolist(), embedding_n=int(counts[lab]))["id"]
             else:
