@@ -56,14 +56,14 @@ class EmotionIn(BaseModel):
     fallback: str = "neutral"
 
 
-def _default_analyzer(path: Path, store: Store, progress):
+def _default_analyzer(path: Path, store: Store, progress, n_speakers: int | None = None):
     from .analysis.pipeline import analyze_recording  # noqa: PLC0415
     from .gpu_worker import RemoteBackend, get_worker  # noqa: PLC0415
 
     w = get_worker()
     if not w.running:
         progress(0.01, "Starte KI (lädt Modelle auf die GPU)")
-    return analyze_recording(path, store, progress, backend=RemoteBackend(w))
+    return analyze_recording(path, store, progress, backend=RemoteBackend(w), n_speakers=n_speakers)
 
 
 def _default_renderer(phrase: dict, voice: dict, cat: dict, out: Path, progress):
@@ -281,13 +281,14 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
             raise HTTPException(404, "Aufnahme nicht gefunden")
         return p
 
-    def _analyze(path: Path) -> dict:
+    def _analyze(path: Path, n_speakers: int | None = None) -> dict:
         busy = next((j for j in jm.list() if j["kind"] == "analyze" and j["ref"] == path.name
                      and j["status"] in ("queued", "running")), None)
         if busy:  # läuft schon, nicht doppelt auswerten
             return busy
         return jm.submit("analyze", f"Auswerten: {path.name}",
-                         lambda progress: analyzer(path, db, progress), ref=path.name)
+                         lambda progress: analyzer(path, db, progress, **({"n_speakers": n_speakers} if n_speakers else {})),
+                         ref=path.name)
 
     @app.get("/api/recordings")
     def list_recordings():
@@ -307,8 +308,11 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
         return out
 
     @app.post("/api/recordings/{name}/analyze")
-    def analyze(name: str):
-        return _analyze(_rec_path(name))
+    def analyze(name: str, data: dict | None = None):
+        n = (data or {}).get("n_speakers")
+        if n is not None and not (isinstance(n, int) and 1 <= n <= 20):
+            raise HTTPException(400, "Anzahl Sprecher muss 1 bis 20 sein")
+        return _analyze(_rec_path(name), n)
 
     @app.get("/api/recordings/{name}/audio")
     def recording_audio(name: str):

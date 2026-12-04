@@ -62,9 +62,9 @@ def speech_segments(audio16k: np.ndarray, min_speech_s: float = 0.5, min_silence
 
 
 # --- Sprecher-Merkmale ---------------------------------------------------------
-def speaker_embedding(audio24k_mono: np.ndarray) -> np.ndarray:
-    """Nutzt den Sprecher-Encoder des Qwen-Klonmodells selbst: Was hier gleich
-    klingt, klingt auch fürs Klonen gleich."""
+def speaker_embedding_qwen(audio24k_mono: np.ndarray) -> np.ndarray:
+    """Sprecher-Encoder des Qwen-Klonmodells. Taugt NICHT zur Sprechertrennung:
+    verschiedene Personen liegen bei Kosinus ~0,99 (gemessen am pyannote-Beispiel)."""
     from .tts.engine import engine  # noqa: PLC0415
 
     model = engine.load()
@@ -93,6 +93,14 @@ def _fbank(audio16k: np.ndarray) -> np.ndarray:
     fb.input_finished()
     feats = np.stack([fb.get_frame(i) for i in range(fb.num_frames_ready)]).astype(np.float32)
     return feats - feats.mean(axis=0, keepdims=True)
+
+
+EMBEDDING_MODEL = "wespeaker-resnet34"
+
+
+def speaker_embedding(audio16k: np.ndarray) -> np.ndarray:
+    """Sprecher-Merkmal für die Sprechertrennung (16 kHz)."""
+    return speaker_embedding_wespeaker(audio16k)
 
 
 def speaker_embedding_wespeaker(audio16k: np.ndarray) -> np.ndarray:

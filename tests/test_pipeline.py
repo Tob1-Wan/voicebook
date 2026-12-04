@@ -40,9 +40,9 @@ class FakeBackend:
         return [(a, b) for a, b, _ in TIMELINE]
 
     @staticmethod
-    def speaker_embedding(seg24):
-        spec = np.abs(np.fft.rfft(seg24))
-        f = np.argmax(spec) * 24000 / len(seg24)
+    def speaker_embedding(seg16):
+        spec = np.abs(np.fft.rfft(seg16))
+        f = np.argmax(spec) * 16000 / len(seg16)
         spk = 0 if f < 200 else 1
         return SPK[spk] + 0.05 * rng.standard_normal(64)
 
@@ -192,7 +192,7 @@ def test_full_flow_api(tmp_path):
         return hk["obj"]
 
     jm = JobManager()
-    app = create_app(Store(), jobs=jm, analyzer=lambda p, s, pr: analyze_recording(p, s, pr, backend=FakeBackend),
+    app = create_app(Store(), jobs=jm, analyzer=lambda p, s, pr, **kw: analyze_recording(p, s, pr, backend=FakeBackend, **kw),
                      renderer=renderer, router_factory=lambda: router, hotkey_factory=hotkeys)
     with TestClient(app) as c:
         assert [r["name"] for r in c.get("/api/recordings").json()] == [rec.name]
@@ -268,3 +268,18 @@ def test_reanalyze_same_recording_twice_in_a_row():
     res = analyze_recording(rec, store, backend=FakeBackend)
     assert res["voices"] == 2 and len(store.list_voices()) == 2
     assert all(v["clips"] for v in store.list_voices())
+
+
+def test_fixed_speaker_count():
+    store = Store()
+    rec = paths.RECORDINGS_DIR / "discord_n.wav"
+    make_recording(rec)
+    assert analyze_recording(rec, store, backend=FakeBackend, n_speakers=1)["voices"] == 1
+
+
+def test_auto_cluster_picks_one_for_single_speaker_and_many_for_many():
+    one = SPK[0] + 0.3 * rng.standard_normal((30, 64))
+    assert len(set(diarize.cluster(one, 0, method="auto"))) == 1
+    three = np.concatenate([SPK[0] + 0.3 * rng.standard_normal((15, 64)), SPK[1] + 0.3 * rng.standard_normal((15, 64)),
+                            -SPK[0] + 0.3 * rng.standard_normal((15, 64))])
+    assert len(set(diarize.cluster(three, 0, method="auto"))) == 3

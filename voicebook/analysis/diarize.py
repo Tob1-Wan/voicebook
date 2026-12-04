@@ -71,7 +71,8 @@ def _ahc(e: np.ndarray, n_clusters: int | None = None, threshold: float | None =
 
 
 def cluster(embs: np.ndarray, threshold: float, n_speakers: int | None = None, method: str = "ahc",
-            center: bool = False, min_silhouette: float = 0.1, max_speakers: int = 10) -> np.ndarray:
+            center: bool = False, min_silhouette: float = 0.1, max_speakers: int = 10,
+            min_cluster_frac: float = 0.05) -> np.ndarray:
     """Sprecher gruppieren.
 
     method="ahc":  agglomerativ mit festem Kosinus-Abstand (threshold)
@@ -92,8 +93,11 @@ def cluster(embs: np.ndarray, threshold: float, n_speakers: int | None = None, m
         from sklearn.metrics import silhouette_score  # noqa: PLC0415
 
         best_k, best_s, best = 1, min_silhouette, np.zeros(n, dtype=int)
+        min_size = max(3, int(min_cluster_frac * n))  # winzige Gruppen sind Ausreißer, keine Sprecher
         for k in range(2, min(max_speakers, n - 1) + 1):
             lab = _ahc(e, n_clusters=k)
+            if np.bincount(lab).min() < min_size:
+                continue
             s = silhouette_score(e, lab, metric="cosine")
             if s > best_s:
                 best_k, best_s, best = k, s, lab

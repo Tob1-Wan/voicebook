@@ -31,6 +31,14 @@ def main() -> int:
             print(f"  fehlgeschlagen: {e}", flush=True)
             ok = ok and label == "Qwen3-TTS-Tokenizer"  # Tokenizer evtl. im Modell enthalten
     try:
+        print(f"- WeSpeaker: {ml.WESPEAKER_REPO}", flush=True)
+        from huggingface_hub import hf_hub_download  # noqa: PLC0415
+
+        hf_hub_download(ml.WESPEAKER_REPO, ml.WESPEAKER_FILE)
+    except Exception as e:  # noqa: BLE001
+        print(f"  fehlgeschlagen: {e}", flush=True)
+        ok = False
+    try:
         from .emotions import MODEL_ID  # noqa: PLC0415
 
         print(f"- emotion2vec: {MODEL_ID}", flush=True)

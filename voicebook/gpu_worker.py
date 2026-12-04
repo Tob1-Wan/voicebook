@@ -182,8 +182,8 @@ class RemoteBackend:
     def speech_segments(self, a16):
         return self.w.call("speech_segments", a16)
 
-    def speaker_embedding(self, a24):
-        return self.w.call("speaker_embedding", a24)
+    def speaker_embedding(self, a16):
+        return self.w.call("speaker_embedding", a16)
 
     def transcribe(self, a16):
         return self.w.call("transcribe", a16)

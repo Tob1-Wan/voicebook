@@ -13,7 +13,7 @@ DEFAULTS: dict[str, Any] = {
     "asr_model": "auto",  # Whisper für die Transkripte der Clips
     "language": "German",  # Sprache für Whisper und Qwen ("auto" möglich)
     # Sprechertrennung
-    "speaker_threshold": 0.45,  # Kosinus-Abstand: kleiner = mehr verschiedene Stimmen
+    "speaker_threshold": 0.6,  # Kosinus-Abstand (WeSpeaker): kleiner = mehr verschiedene Stimmen
     "max_clips_per_voice": 40,  # pro Aufnahme, die besten zuerst
     "auto_analyze": False,  # nach dem Stoppen automatisch auswerten (aus: nur auf Knopfdruck)
     "gpu_idle_unload_s": 60,  # KI-Prozess so viele Sekunden nach der letzten Aufgabe beenden
@@ -29,7 +29,7 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
-SETTINGS_VERSION = 2
+SETTINGS_VERSION = 3
 
 
 def load() -> dict[str, Any]:
@@ -39,6 +39,9 @@ def load() -> dict[str, Any]:
         if stored.get("settings_version", 1) < 2:
             # v2: KI nur noch auf Knopfdruck, damit beim Zocken nichts im Hintergrund rechnet
             stored["auto_analyze"] = False
+        if stored.get("settings_version", 1) < 3 and stored.get("speaker_threshold") == 0.45:
+            # v3: neues Stimmmerkmal (WeSpeaker), alter Standardwert passt nicht mehr
+            stored["speaker_threshold"] = DEFAULTS["speaker_threshold"]
         data.update(stored)
     data["settings_version"] = SETTINGS_VERSION
     return data

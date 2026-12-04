@@ -19,7 +19,8 @@ log = logging.getLogger(__name__)
 Progress = Callable[[float, str], None]
 
 
-def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m: None, backend=ml) -> dict:
+def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m: None, backend=ml,
+                      n_speakers: int | None = None) -> dict:
     cfg = settings.load()
     threshold = float(cfg["speaker_threshold"])
     max_clips = int(cfg["max_clips_per_voice"])
@@ -28,7 +29,6 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
     raw, sr = sf.read(str(path), dtype="float32", always_2d=True)
     mono = ml.to_mono(raw)
     a16 = backend.resample(mono, sr, 16000)
-    a24 = backend.resample(mono, sr, 24000)
 
     progress(0.08, "Suche Sprache")
     segments = backend.speech_segments(a16)
@@ -39,20 +39,22 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
     progress(0.15, f"Sprecher-Merkmale für {len(windows)} Abschnitte")
     embs = []
     for i, w in enumerate(windows):
-        embs.append(backend.speaker_embedding(a24[int(w.start * 24000):int(w.end * 24000)]))
+        embs.append(backend.speaker_embedding(a16[int(w.start * 16000):int(w.end * 16000)]))
         if i % 20 == 0:
             progress(0.15 + 0.35 * i / len(windows), f"Sprecher-Merkmale {i}/{len(windows)}")
     embs = np.stack(embs)
 
     progress(0.5, "Trenne Stimmen")
-    labels = diarize.cluster(embs, threshold)
+    labels = diarize.cluster(embs, threshold, n_speakers=n_speakers)
     cents = diarize.centroids(embs, labels)
     counts = np.bincount(labels)
     # Alte Clips dieser Aufnahme zuerst entfernen (erneutes Auswerten). Dabei können
     # Stimmen verschwinden, deshalb erst danach mit bekannten Stimmen abgleichen.
     store.remove_recording_clips(path.name)
+    # Nur Stimmen aus demselben Merkmal-Modell vergleichen (alte Qwen-Merkmale passen nicht)
     existing = {v["id"]: np.asarray(v["embedding"], dtype=np.float32)
-                for v in store.list_voices() if v.get("embedding")}
+                for v in store.list_voices()
+                if v.get("embedding") and v.get("embedding_model") == ml.EMBEDDING_MODEL}
     mapping = diarize.match_existing(cents, existing, threshold)
 
     # Kandidaten-Clips je Sprecher, nach Passgenauigkeit sortiert
@@ -75,6 +77,7 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
                 vid = None
             if vid is None:
                 vid = store.add_voice(embedding=cents[lab].tolist(), embedding_n=int(counts[lab]))["id"]
+                store.update_voice(vid, embedding_model=ml.EMBEDDING_MODEL)
             else:
                 store.merge_embedding(vid, cents[lab].tolist(), int(counts[lab]))
             voice_ids[lab] = vid

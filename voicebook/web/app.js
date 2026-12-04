@@ -244,11 +244,16 @@ async function loadRecordings() {
   const ul = $("#rec-list"); ul.replaceChildren();
   if (!list.length) ul.append(el("li", { className: "hint" }, "Noch keine Aufnahmen."));
   for (const r of list) {
+    const nsel = el("select", { title: "Wie viele verschiedene Leute sprechen? Weißt du es, wird es genauer." });
+    nsel.append(el("option", { value: "", textContent: "Sprecher: automatisch" }));
+    for (let k = 1; k <= 10; k++) nsel.append(el("option", { value: k, textContent: `${k} Sprecher` }));
     ul.append(el("li", {}, btn("▶", () => preview(`/api/recordings/${encodeURIComponent(r.name)}/audio`), "ghost"),
       el("span", { className: "grow", textContent: r.name }),
       el("span", { className: "badge", textContent: `${fmtTime(r.seconds)} · ${r.mb} MB${r.analyzed ? " · ausgewertet" : ""}` }),
+      nsel,
       btn(r.analyzed ? "Neu auswerten" : "Auswerten", async () => {
-        await api("POST", `/api/recordings/${encodeURIComponent(r.name)}/analyze`); pollJobs(); }),
+        const n = parseInt(nsel.value) || null;
+        await api("POST", `/api/recordings/${encodeURIComponent(r.name)}/analyze`, n ? { n_speakers: n } : {}); pollJobs(); }),
       btn("Löschen", async () => {
         if (!confirmDialog(`Aufnahme ${r.name} löschen? Clips bleiben erhalten.`)) return;
         await api("DELETE", `/api/recordings/${encodeURIComponent(r.name)}`); loadRecordings(); }, "danger")));

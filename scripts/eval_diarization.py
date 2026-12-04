@@ -71,7 +71,7 @@ def embed(mono, sr, windows):
     a16, a24 = ml.resample(mono, sr, 16000), ml.resample(mono, sr, 24000)
     res = {"qwen": [], "wespeaker": []}
     for w in windows:
-        res["qwen"].append(ml.speaker_embedding(a24[int(w.start * 24000):int(w.end * 24000)]))
+        res["qwen"].append(ml.speaker_embedding_qwen(a24[int(w.start * 24000):int(w.end * 24000)]))
         res["wespeaker"].append(ml.speaker_embedding_wespeaker(a16[int(w.start * 16000):int(w.end * 16000)]))
     return {k: np.stack(v) for k, v in res.items()}
 
