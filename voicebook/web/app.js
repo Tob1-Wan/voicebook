@@ -244,7 +244,7 @@ async function loadRecordings() {
   const ul = $("#rec-list"); ul.replaceChildren();
   if (!list.length) ul.append(el("li", { className: "hint" }, "Noch keine Aufnahmen."));
   for (const r of list) {
-    const nsel = el("select", { title: "Wie viele verschiedene Leute sprechen? Weißt du es, wird es genauer." });
+    const nsel = el("select", { title: "Weißt du, wie viele Leute sprechen, stell die Zahl ein: Dann teilt Voicebook genau in so viele Stimmen auf. Automatisch nutzt die Trennschärfe aus den Einstellungen." });
     nsel.append(el("option", { value: "", textContent: "Sprecher: automatisch" }));
     for (let k = 1; k <= 10; k++) nsel.append(el("option", { value: k, textContent: `${k} Sprecher` }));
     ul.append(el("li", {}, btn("▶", () => preview(`/api/recordings/${encodeURIComponent(r.name)}/audio`), "ghost"),

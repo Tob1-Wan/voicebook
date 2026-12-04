@@ -44,3 +44,5 @@ a { color:#8ea1ff; }
 .grid input.hotkey { width:auto; }
 button.rec { background:var(--bad); border-color:var(--bad); }
 .stale { color:#faa61a; font-size:.8rem; }
+.help { color:var(--mut); font-size:.78rem; line-height:1.35; }
+.grid { align-items:start; }
