@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -148,6 +148,12 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
 
     app = FastAPI(title="Voicebook", version=__version__, lifespan=lifespan)
 
+    @app.exception_handler(Exception)
+    async def unexpected_error(_request, exc: Exception):
+        # Statt "Internal Server Error" die echte Ursache zeigen; Details stehen in data/voicebook.log
+        log.exception("Unerwarteter Fehler")
+        return JSONResponse(status_code=500, content={"detail": f"{type(exc).__name__}: {exc}"})
+
     # --- Status --------------------------------------------------------
     @app.get("/api/status")
     def status():
@@ -237,6 +243,7 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
         try:
             return rec.start()
         except capture.CaptureError as e:
+            log.exception("Mitschnitt-Start fehlgeschlagen")
             raise HTTPException(409, str(e)) from e
 
     @app.post("/api/capture/stop")

@@ -37,10 +37,10 @@ def find_discord_root_pid() -> int | None:
     procs = [p for p in psutil.process_iter(["name", "ppid", "create_time"])
              if (p.info["name"] or "").lower() in DISCORD_NAMES]
     pids = {p.pid for p in procs}
-    roots = [p for p in procs if p.info["ppid"] not in pids]
+    roots = [p for p in procs if p.info["ppid"] not in pids] or procs
     if not roots:
         return None
-    return min(roots, key=lambda p: p.info["create_time"]).pid
+    return min(roots, key=lambda p: p.info["create_time"] or 0).pid
 
 
 def is_supported() -> bool:
@@ -52,9 +52,11 @@ class CaptureError(RuntimeError):
 
 
 def _default_source_factory(pid: int, on_data):
-    from proctap import ProcTap  # noqa: PLC0415
+    import proctap  # noqa: PLC0415
 
-    return ProcTap(pid, on_data=on_data)
+    # Die Klasse heißt im Paket ProcessAudioCapture (ältere Doku nennt sie ProcTap)
+    cls = getattr(proctap, "ProcessAudioCapture", None) or getattr(proctap, "ProcTap")
+    return cls(pid, on_data=on_data)
 
 
 class Recorder:

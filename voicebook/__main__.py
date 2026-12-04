@@ -13,8 +13,18 @@ from . import settings  # noqa: E402
 from .server import create_app
 
 
+def _setup_logging() -> None:
+    import logging  # noqa: PLC0415
+    from logging.handlers import RotatingFileHandler  # noqa: PLC0415
+
+    fh = RotatingFileHandler(paths.DATA_DIR / "voicebook.log", maxBytes=2_000_000, backupCount=2, encoding="utf-8")
+    fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[fh, logging.StreamHandler()])
+
+
 def main() -> None:
     paths.ensure_dirs()
+    _setup_logging()
     cfg = settings.load()
     url = f"http://{cfg['host']}:{cfg['port']}"
     print(f"Voicebook läuft auf {url}  (Fenster offen lassen, Strg+C beendet)")

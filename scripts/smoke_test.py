@@ -35,6 +35,26 @@ def check_imports() -> None:
                 "voicebook.playback.router", "voicebook.playback.hotkeys_win"]:
         importlib.import_module(mod)
         print("import ok:", mod, flush=True)
+    # Die Klasse, die der Mitschnitt wirklich benutzt, muss es geben
+    from voicebook.audio.capture import Recorder
+
+    rec = Recorder()
+    import proctap
+
+    assert getattr(proctap, "ProcessAudioCapture", None) or getattr(proctap, "ProcTap", None), "proctap-Klasse fehlt"
+    import os
+
+    try:  # Echter Start auf den eigenen Prozess (CI hat evtl. kein Audiogerät, dann nur Hinweis)
+        rec.start(pid=os.getpid())
+        import time
+
+        time.sleep(1)
+        print("Mitschnitt-Test:", rec.status(), flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("Mitschnitt-Start im CI nicht möglich:", e, flush=True)
+        assert "import" not in str(e).lower(), f"Importfehler im Mitschnitt: {e}"
+    finally:
+        rec.stop()
     try:
         importlib.import_module("funasr")
         print("import ok: funasr", flush=True)
