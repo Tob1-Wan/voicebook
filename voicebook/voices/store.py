@@ -132,8 +132,12 @@ class Store:
             t["clips"].extend(s["clips"])
             if s.get("embedding") is not None:
                 m, n = t.get("embedding_n") or 0, s.get("embedding_n") or 1
-                if t.get("embedding") is None or m == 0:
-                    t["embedding"], t["embedding_n"] = s["embedding"], n
+                same_model = t.get("embedding_model") == s.get("embedding_model")
+                if t.get("embedding") is None or m == 0 or not same_model:
+                    # anderes Merkmal-Modell (z. B. alte Qwen-Stimme): das neuere übernehmen
+                    if s.get("embedding_model") or t.get("embedding") is None or m == 0:
+                        t["embedding"], t["embedding_n"] = s["embedding"], n
+                        t["embedding_model"] = s.get("embedding_model")
                 else:
                     t["embedding"] = [(a * m + b * n) / (m + n) for a, b in zip(t["embedding"], s["embedding"])]
                     t["embedding_n"] = m + n

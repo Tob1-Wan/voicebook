@@ -283,3 +283,13 @@ def test_auto_cluster_picks_one_for_single_speaker_and_many_for_many():
     three = np.concatenate([SPK[0] + 0.3 * rng.standard_normal((15, 64)), SPK[1] + 0.3 * rng.standard_normal((15, 64)),
                             -SPK[0] + 0.3 * rng.standard_normal((15, 64))])
     assert len(set(diarize.cluster(three, 0, method="auto"))) == 3
+
+
+def test_merge_old_qwen_voice_with_new_wespeaker_voice():
+    store = Store()
+    old = store.add_voice("Max", embedding=[0.1] * 2048, embedding_n=5)
+    store.update_voice(old["id"], status="confirmed")
+    new = store.add_voice(embedding=[0.2] * 256, embedding_n=3)
+    store.update_voice(new["id"], embedding_model="wespeaker-resnet34")
+    t = store.merge_voices(old["id"], new["id"])
+    assert t["name"] == "Max" and t["embedding_model"] == "wespeaker-resnet34" and len(t["embedding"]) == 256
