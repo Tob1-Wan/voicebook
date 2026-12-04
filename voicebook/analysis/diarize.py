@@ -56,23 +56,49 @@ def normalize(x: np.ndarray) -> np.ndarray:
     return x / np.maximum(n, 1e-9)
 
 
-def cluster(embs: np.ndarray, threshold: float) -> np.ndarray:
-    """Agglomeratives Clustering (Kosinus, average linkage). Die Sprecherzahl
-    ergibt sich aus dem Abstands-Schwellwert, muss also nicht vorgegeben werden."""
-    n = len(embs)
-    if n == 0:
-        return np.zeros(0, dtype=int)
-    if n == 1:
-        return np.zeros(1, dtype=int)
-    from sklearn.cluster import AgglomerativeClustering  # noqa: PLC0415
-
-    labels = AgglomerativeClustering(n_clusters=None, metric="cosine", linkage="average",
-                                     distance_threshold=threshold).fit_predict(normalize(embs))
-    # Labels nach Häufigkeit sortieren (0 = meiste Sprechzeit)
+def _relabel_by_size(labels: np.ndarray) -> np.ndarray:
     order = np.argsort(-np.bincount(labels))
     remap = np.empty_like(order)
     remap[order] = np.arange(len(order))
     return remap[labels]
+
+
+def _ahc(e: np.ndarray, n_clusters: int | None = None, threshold: float | None = None) -> np.ndarray:
+    from sklearn.cluster import AgglomerativeClustering  # noqa: PLC0415
+
+    return AgglomerativeClustering(n_clusters=n_clusters, metric="cosine", linkage="average",
+                                   distance_threshold=threshold).fit_predict(e)
+
+
+def cluster(embs: np.ndarray, threshold: float, n_speakers: int | None = None, method: str = "ahc",
+            center: bool = False, min_silhouette: float = 0.1, max_speakers: int = 10) -> np.ndarray:
+    """Sprecher gruppieren.
+
+    method="ahc":  agglomerativ mit festem Kosinus-Abstand (threshold)
+    method="auto": Anzahl über den Silhouetten-Wert wählen (1 Sprecher, wenn keine
+                   Aufteilung deutlich besser trennt als min_silhouette)
+    n_speakers:    feste Anzahl (wenn du weißt, wie viele es sind)
+    center:        Mittelwert aller Merkmale abziehen (entfernt gemeinsamen Kanal-/Codec-Anteil)
+    """
+    n = len(embs)
+    if n <= 1:
+        return np.zeros(n, dtype=int)
+    e = normalize(embs)
+    if center:
+        e = normalize(e - e.mean(axis=0, keepdims=True))
+    if n_speakers:
+        return _relabel_by_size(_ahc(e, n_clusters=min(n_speakers, n)))
+    if method == "auto":
+        from sklearn.metrics import silhouette_score  # noqa: PLC0415
+
+        best_k, best_s, best = 1, min_silhouette, np.zeros(n, dtype=int)
+        for k in range(2, min(max_speakers, n - 1) + 1):
+            lab = _ahc(e, n_clusters=k)
+            s = silhouette_score(e, lab, metric="cosine")
+            if s > best_s:
+                best_k, best_s, best = k, s, lab
+        return _relabel_by_size(best)
+    return _relabel_by_size(_ahc(e, threshold=threshold))
 
 
 def build_turns(windows: list[Window], labels: np.ndarray) -> list[Turn]:

@@ -72,6 +72,48 @@ def speaker_embedding(audio24k_mono: np.ndarray) -> np.ndarray:
     return emb.float().cpu().numpy().reshape(-1)
 
 
+_wespeaker = None
+WESPEAKER_REPO = "Wespeaker/wespeaker-voxceleb-resnet34-LM"
+WESPEAKER_FILE = "voxceleb_resnet34_LM.onnx"
+
+
+def _fbank(audio16k: np.ndarray) -> np.ndarray:
+    """80-dim Kaldi-Fbank wie in WeSpeaker (25 ms / 10 ms, ohne Dither), mittelwertbereinigt."""
+    import kaldi_native_fbank as knf  # noqa: PLC0415
+
+    opts = knf.FbankOptions()
+    opts.frame_opts.samp_freq = 16000
+    opts.frame_opts.dither = 0.0
+    opts.frame_opts.frame_length_ms = 25.0
+    opts.frame_opts.frame_shift_ms = 10.0
+    opts.mel_opts.num_bins = 80
+    opts.energy_floor = 0.0
+    fb = knf.OnlineFbank(opts)
+    fb.accept_waveform(16000, (np.asarray(audio16k, dtype=np.float32) * 32768.0).tolist())
+    fb.input_finished()
+    feats = np.stack([fb.get_frame(i) for i in range(fb.num_frames_ready)]).astype(np.float32)
+    return feats - feats.mean(axis=0, keepdims=True)
+
+
+def speaker_embedding_wespeaker(audio16k: np.ndarray) -> np.ndarray:
+    """Sprecher-Merkmal von WeSpeaker ResNet34 (VoxCeleb, 7000+ Sprecher), ONNX auf der CPU.
+    Speziell fürs Unterscheiden von Sprechern trainiert, klein (26 MB) und ohne GPU schnell."""
+    global _wespeaker
+    with _lock:
+        if _wespeaker is None:
+            import onnxruntime as ort  # noqa: PLC0415
+            from huggingface_hub import hf_hub_download  # noqa: PLC0415
+
+            path = hf_hub_download(WESPEAKER_REPO, WESPEAKER_FILE)
+            so = ort.SessionOptions()
+            so.intra_op_num_threads = 2  # beim Zocken nicht alle Kerne belegen
+            _wespeaker = ort.InferenceSession(path, so, providers=["CPUExecutionProvider"])
+        sess = _wespeaker
+    feats = _fbank(audio16k)[None]
+    out = sess.run(None, {sess.get_inputs()[0].name: feats})[0]
+    return np.asarray(out, dtype=np.float32).reshape(-1)
+
+
 # --- Transkription (Whisper) -----------------------------------------------
 def asr_model_id() -> str:
     cfg = settings.load()["asr_model"]

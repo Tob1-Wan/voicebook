@@ -78,6 +78,12 @@ jobs:
         env:
           VOICEBOOK_DATA: ${{ runner.temp }}\vbdata
         run: runtime\python\python.exe scripts\smoke_test.py --models
+      - name: Sprechertrennung bewerten
+        if: github.event_name == 'workflow_dispatch' && inputs.models
+        shell: pwsh
+        env:
+          VOICEBOOK_DATA: ${{ runner.temp }}\vbdata
+        run: runtime\python\python.exe scripts\eval_diarization.py
       - name: Nichts im Benutzerprofil gelandet
         shell: pwsh
         run: |
