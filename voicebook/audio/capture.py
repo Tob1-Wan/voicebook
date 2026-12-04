@@ -24,23 +24,38 @@ CHANNELS = 2
 DISCORD_NAMES = {"discord.exe", "discordptb.exe", "discordcanary.exe"}
 
 
-def find_discord_pids() -> list[int]:
+def _discord_procs() -> list:
     import psutil
 
-    return [p.pid for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() in DISCORD_NAMES]
+    out = []
+    for p in psutil.process_iter():
+        try:
+            if p.name().lower() in DISCORD_NAMES:
+                out.append(p)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+    return out
+
+
+def find_discord_pids() -> list[int]:
+    return [p.pid for p in _discord_procs()]
 
 
 def find_discord_root_pid() -> int | None:
     """Haupt-Discord-Prozess (dessen Elternprozess kein Discord ist)."""
     import psutil
 
-    procs = [p for p in psutil.process_iter(["name", "ppid", "create_time"])
-             if (p.info["name"] or "").lower() in DISCORD_NAMES]
-    pids = {p.pid for p in procs}
-    roots = [p for p in procs if p.info["ppid"] not in pids] or procs
-    if not roots:
+    info = []
+    for p in _discord_procs():
+        try:
+            info.append((p.pid, p.ppid(), p.create_time()))
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            info.append((p.pid, None, 0.0))
+    if not info:
         return None
-    return min(roots, key=lambda p: p.info["create_time"] or 0).pid
+    pids = {pid for pid, _, _ in info}
+    roots = [i for i in info if i[1] not in pids] or info
+    return min(roots, key=lambda i: i[2] or 0)[0]
 
 
 def is_supported() -> bool:

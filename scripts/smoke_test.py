@@ -38,6 +38,9 @@ def check_imports() -> None:
     # Die Klasse, die der Mitschnitt wirklich benutzt, muss es geben
     from voicebook.audio.capture import Recorder
 
+    from voicebook.audio.capture import find_discord_root_pid
+
+    print("Discord-Suche ok:", find_discord_root_pid(), flush=True)  # None im CI, darf nur nicht abstürzen
     rec = Recorder()
     import proctap
 

@@ -233,3 +233,27 @@ def test_short_pauses_of_same_speaker_are_joined():
     w = diarize.make_windows([(0, 1.5), (2.0, 3.5), (5.0, 6.5)])
     turns = diarize.build_turns(w, np.zeros(len(w), dtype=int))
     assert [(t.start, t.end) for t in turns] == [(0, 3.5), (5.0, 6.5)]
+
+
+def test_find_discord_root_pid(monkeypatch):
+    import psutil
+
+    from voicebook.audio import capture
+
+    class P:
+        def __init__(self, pid, name, ppid, t):
+            self.pid, self._n, self._pp, self._t = pid, name, ppid, t
+
+        def name(self):
+            return self._n
+
+        def ppid(self):
+            return self._pp
+
+        def create_time(self):
+            return self._t
+
+    procs = [P(10, "Discord.exe", 1, 5.0), P(11, "Discord.exe", 10, 6.0), P(12, "Discord.exe", 10, 7.0), P(20, "game.exe", 1, 1.0)]
+    monkeypatch.setattr(psutil, "process_iter", lambda *a, **k: iter(procs))
+    assert capture.find_discord_pids() == [10, 11, 12]
+    assert capture.find_discord_root_pid() == 10
