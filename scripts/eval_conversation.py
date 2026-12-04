@@ -8,7 +8,6 @@ prüft, ob am Ende 5 Stimmen mit Clips herauskommen und wie sauber sie sind.
 from __future__ import annotations
 
 import io
-import json
 import random
 import sys
 import urllib.request
@@ -26,23 +25,39 @@ from voicebook import ml, paths, settings  # noqa: E402
 from voicebook.analysis.pipeline import analyze_recording  # noqa: E402
 from voicebook.voices.store import Store  # noqa: E402
 
-ROWS = "https://datasets-server.huggingface.co/rows?dataset=hf-internal-testing/librispeech_asr_dummy&config=clean&split=validation&offset={o}&length=100"
+LIBRI = ["https://www.openslr.org/resources/12/dev-clean.tar.gz",
+         "https://us.openslr.org/resources/12/dev-clean.tar.gz"]
 
 
-def load_speakers(n=5):
-    rows = json.loads(urllib.request.urlopen(ROWS.format(o=0), timeout=60).read())["rows"]
-    by = defaultdict(list)
-    for r in rows:
-        by[r["row"]["speaker_id"]].append(r["row"]["audio"][0]["src"])
-    spk = sorted(by, key=lambda s: -len(by[s]))[:n]
-    out = {}
-    for s in spk:
-        clips = []
-        for url in by[s][:6]:
-            a, sr = sf.read(io.BytesIO(urllib.request.urlopen(url, timeout=60).read()), dtype="float32")
-            clips.append(ml.resample(a, sr, 48000))
-        out[s] = np.concatenate(clips)
-        print(f"Sprecher {s}: {len(by[s])} Aufnahmen, {len(out[s]) / 48000:.0f}s", flush=True)
+def load_speakers(n=5, files_per_speaker=6):
+    """Liest LibriSpeech dev-clean als Stream und hört auf, sobald n Sprecher beisammen sind."""
+    import tarfile
+
+    for url in LIBRI:
+        try:
+            resp = urllib.request.urlopen(url, timeout=60)
+            break
+        except Exception as e:  # noqa: BLE001
+            print("nicht erreichbar:", url, e, flush=True)
+    else:
+        raise RuntimeError("LibriSpeech nicht erreichbar")
+    by: dict[str, list[np.ndarray]] = defaultdict(list)
+    with tarfile.open(fileobj=resp, mode="r|gz") as tar:
+        for m in tar:
+            if not m.name.endswith(".flac"):
+                continue
+            spk = m.name.split("/")[-3]
+            if spk not in by and len(by) >= n:
+                if all(len(v) >= files_per_speaker for v in by.values()):
+                    break
+                continue
+            if len(by[spk]) >= files_per_speaker:
+                continue
+            a, sr = sf.read(io.BytesIO(tar.extractfile(m).read()), dtype="float32")
+            by[spk].append(ml.resample(a, sr, 48000))
+    out = {s: np.concatenate(v) for s, v in by.items()}
+    for s, a in out.items():
+        print(f"Sprecher {s}: {len(a) / 48000:.0f}s", flush=True)
     return out
 
 

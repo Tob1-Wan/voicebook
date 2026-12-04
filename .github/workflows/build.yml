@@ -11,6 +11,10 @@ on:
         description: "Ende-zu-Ende mit echten Modellen (CPU, dauert)"
         type: boolean
         default: false
+      eval:
+        description: "Nur Sprechertrennung bewerten (echte Modelle, ohne Vertonung)"
+        type: boolean
+        default: false
 
 jobs:
   test-and-zip:
@@ -79,7 +83,7 @@ jobs:
           VOICEBOOK_DATA: ${{ runner.temp }}\vbdata
         run: runtime\python\python.exe scripts\smoke_test.py --models
       - name: Sprechertrennung bewerten
-        if: github.event_name == 'workflow_dispatch' && inputs.models
+        if: github.event_name == 'workflow_dispatch' && (inputs.models || inputs.eval)
         shell: pwsh
         env:
           VOICEBOOK_DATA: ${{ runner.temp }}\vbdata
