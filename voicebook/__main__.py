@@ -27,6 +27,13 @@ def main() -> None:
     _setup_logging()
     cfg = settings.load()
     url = f"http://{cfg['host']}:{cfg['port']}"
+    import socket  # noqa: PLC0415
+
+    with socket.socket() as sock:
+        if sock.connect_ex((cfg["host"], cfg["port"])) == 0:
+            print(f"Auf {url} läuft schon ein Voicebook (evtl. eine alte Version).")
+            print("Bitte das andere Voicebook-Fenster schließen und Starten.bat erneut ausführen.")
+            raise SystemExit(1)
     print(f"Voicebook läuft auf {url}  (Fenster offen lassen, Strg+C beendet)")
     if cfg["open_browser"]:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()

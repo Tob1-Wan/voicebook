@@ -345,6 +345,7 @@ async function loadAll(reloadEmotions = false) {
   await loadVoices(); await loadPhrases();
 }
 
+api("GET", "/api/status").then((s) => { $("#version").textContent = "v" + s.version; });
 loadAll(); loadCapture(); loadRecordings(); pollJobs(); loadRouter();
 setInterval(() => { if (capturing || document.querySelector("#tab-capture.active")) loadCapture(); }, 1000);
 setInterval(loadRouter, 5000);
