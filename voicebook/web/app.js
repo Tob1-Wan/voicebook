@@ -280,9 +280,86 @@ async function pollJobs() {
     }
   }
   if (!jobs.length) ul.append(el("li", { className: "hint" }, "Keine."));
+  updateQueue(jobs);
   clearTimeout(jobTimer);
   jobTimer = active.length ? setTimeout(pollJobs, 1000) : null;
 }
+
+// --- Warteschlange (Popup unten rechts) ---------------------------------------
+// Der Server liefert je Aufgabe eine Schätzung (estimate_s, aus Textlänge und bisherigen
+// Vertonungszeiten), die bisherige Laufzeit (elapsed_s) und die Wartezeit bis zum Start (wait_s).
+// Dazwischen rechnet die Seite selbst weiter, damit der Balken flüssig läuft.
+const queue = { jobs: [], at: 0, finished: new Map(), rows: new Map(), tick: null };
+const isActive = (j) => j.status === "queued" || j.status === "running";
+const fmtDur = (s) => s < 60 ? `${Math.max(1, Math.round(s))} s`
+  : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")} min`;
+// Bis 90 % linear nach Schätzung, danach langsam gegen 99 %, falls es länger dauert
+const estFraction = (elapsed, est) => { const e = elapsed / Math.max(est, 0.1);
+  return e < 0.9 ? e : 0.9 + 0.09 * (1 - Math.exp(-(e - 0.9) * 4)); };
+const queueText = (j) => (j.kind === "render" ? "🔊 " : "🎙 ") + j.title.replace(/^Vertonen: /, "");
+
+function updateQueue(jobs) {
+  const now = Date.now();
+  const before = new Set(queue.jobs.map((j) => j.id));
+  for (const j of jobs)
+    if (!isActive(j) && before.has(j.id)) queue.finished.set(j.id, { ...j, until: now + (j.status === "error" ? 8000 : 4000) });
+  queue.jobs = jobs.filter(isActive).sort((a, b) => a.created - b.created);
+  queue.at = now;
+  drawQueue();
+}
+
+function drawQueue() {
+  const now = Date.now(); const dt = (now - queue.at) / 1000;
+  for (const [id, f] of queue.finished) if (f.until < now) queue.finished.delete(id);
+  const items = [...queue.finished.values(), ...queue.jobs];
+  const box = $("#queue"); const ul = $("#queue-list");
+  box.classList.toggle("hidden", !items.length);
+  document.body.classList.toggle("queue-open", !!items.length);
+  let total = 0;
+  const keep = new Set();
+  for (const j of items) {
+    keep.add(j.id);
+    let row = queue.rows.get(j.id);
+    if (!row) {
+      row = { li: el("li"), text: el("div", { className: "q-text" }), state: el("span"), eta: el("span"),
+        bar: el("div") };
+      row.li.append(row.text, el("div", { className: "q-info" }, row.state, row.eta), el("div", { className: "q-bar" }, row.bar));
+      queue.rows.set(j.id, row);
+    }
+    row.text.textContent = queueText(j); row.text.title = j.title;
+    let frac = 0; let state = ""; let eta = "";
+    if (j.status === "done") { frac = 1; state = "fertig ✓"; }
+    else if (j.status === "error") { frac = 1; state = `Fehler: ${j.error || ""}`; }
+    else if (j.status === "running") {
+      const elapsed = j.elapsed_s + dt; const left = j.estimate_s - elapsed;
+      frac = estFraction(elapsed, j.estimate_s);
+      if (j.kind !== "render") frac = Math.max(frac, j.progress);
+      state = j.kind === "render" ? (j.meta && j.meta.cold && elapsed < j.estimate_s * 0.7 ? "lädt KI-Modell…" : "vertont…") : j.message;
+      eta = left > 0.5 ? `noch ~${fmtDur(left)}` : "gleich fertig…";
+      total = Math.max(total, left);
+    } else {
+      const wait = Math.max(0, j.wait_s - dt);
+      state = "wartet"; eta = `Start in ~${fmtDur(wait)} · dauert ~${fmtDur(j.estimate_s)}`;
+      total = Math.max(total, wait + j.estimate_s);
+    }
+    row.li.className = j.status; row.state.textContent = state; row.eta.textContent = eta;
+    row.bar.style.width = `${Math.round(Math.min(1, frac) * 1000) / 10}%`;
+    ul.append(row.li);  // hängt in Reihenfolge an (verschiebt vorhandene Zeilen)
+  }
+  for (const [id, row] of queue.rows) if (!keep.has(id)) { row.li.remove(); queue.rows.delete(id); }
+  const n = queue.jobs.length;
+  const what = queue.jobs.every((j) => j.kind === "render") ? (n === 1 ? "Satz" : "Sätze") : (n === 1 ? "Aufgabe" : "Aufgaben");
+  $("#queue-title").textContent = n ? `Warteschlange · ${n} ${what}${total > 0.5 ? ` · ~${fmtDur(total)}` : ""}`
+    : "Warteschlange · fertig";
+  if (items.length && !queue.tick) queue.tick = setInterval(drawQueue, 250);
+  if (!items.length && queue.tick) { clearInterval(queue.tick); queue.tick = null; }
+}
+$("#queue").classList.toggle("folded", localStorage.getItem("queueFolded") === "1");
+$("#queue-fold").textContent = localStorage.getItem("queueFolded") === "1" ? "+" : "–";
+$("#queue-head").onclick = () => {
+  const folded = $("#queue").classList.toggle("folded");
+  localStorage.setItem("queueFolded", folded ? "1" : "0"); $("#queue-fold").textContent = folded ? "+" : "–";
+};
 
 // --- Ausgabe / Einstellungen -------------------------------------------------
 let cfg = {};

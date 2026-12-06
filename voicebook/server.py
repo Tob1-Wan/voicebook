@@ -6,6 +6,7 @@ import logging
 import platform
 import re
 import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from pydantic import BaseModel
 
 from . import __version__, emotions, hotkeys, paths, settings, system
 from .audio import capture
+from .eta import RenderTimes
 from .jobs import JobManager
 from .tts.engine import engine
 from .voices.store import Store
@@ -96,11 +98,13 @@ def _default_hotkeys(cb):
 
 def create_app(store: Store | None = None, recorder: capture.Recorder | None = None, jobs: JobManager | None = None,
                analyzer=_default_analyzer, renderer=_default_renderer, router_factory=_default_router,
-               hotkey_factory=_default_hotkeys, autostart: bool = True) -> FastAPI:
+               hotkey_factory=_default_hotkeys, autostart: bool = True,
+               render_times: RenderTimes | None = None) -> FastAPI:
     paths.ensure_dirs()
     db = store or Store()
     rec = recorder or capture.Recorder()
     jm = jobs or JobManager()
+    times = render_times or RenderTimes()
     state: dict = {"router": None, "hotkeys": None}
 
     def router():
@@ -339,9 +343,29 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
         return _worker_status()
 
     # --- Jobs ----------------------------------------------------------
+    ANALYZE_GUESS = 60.0  # Sekunden, solange eine Auswertung noch keinen Fortschritt meldet
+
     @app.get("/api/jobs")
     def list_jobs():
-        return jm.list()
+        """Aufgaben mit Schätzung: estimate_s (Gesamtdauer), elapsed_s, wait_s (bis zum Start)."""
+        now = time.time()
+        model = settings.load().get("tts_model")
+        ki_on = _worker_status()["running"]
+        out = [{**j, "meta": dict(j["meta"])} for j in jm.list()]
+        ahead = 0.0  # geschätzte Restzeit aller Aufgaben davor
+        for j in sorted((j for j in out if j["status"] in ("queued", "running")), key=lambda j: j["created"]):
+            running = j["status"] == "running"
+            j["elapsed_s"] = round(now - j["started"], 1) if running and j["started"] else 0.0
+            if j["kind"] == "render":
+                cold = j["meta"].get("cold") if running else (not ki_on and ahead == 0)
+                j["estimate_s"] = times.estimate(j["meta"].get("chars", 0), bool(cold), model)
+            elif running and j["progress"] >= 0.05:
+                j["estimate_s"] = round(j["elapsed_s"] / j["progress"], 1)
+            else:
+                j["estimate_s"] = ANALYZE_GUESS
+            j["wait_s"] = 0.0 if running else round(ahead, 1)
+            ahead += max(1.0, j["estimate_s"] - j["elapsed_s"])
+        return out
 
     # --- Stimmen -------------------------------------------------------
     def _voice_out(v: dict) -> dict:
@@ -480,16 +504,20 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
         if not v["clips"]:
             raise HTTPException(400, "Diese Stimme hat noch keine Clips")
         snapshot = dict(p)
+        meta = {"chars": len(p["text"])}
 
         def run(progress):
             name = f"{pid}.wav"
+            meta["cold"] = cold = not _worker_status()["running"]
+            t0 = time.time()
             res = renderer(snapshot, v, cat(), paths.SOUNDS_DIR / name, progress)
+            times.record(meta["chars"], time.time() - t0, cold, settings.load().get("tts_model"))
             db.update_phrase(pid, file=name, stale=False, rendered=res)
             if state["router"] is not None:
                 state["router"]._cache.pop(str(paths.SOUNDS_DIR / name), None)
             return res
 
-        return jm.submit("render", f"Vertonen: {p['text'][:40]}", run, ref=pid)
+        return jm.submit("render", f"Vertonen: {p['text'][:40]}", run, ref=pid, meta=meta)
 
     @app.get("/api/phrases/{pid}/audio")
     def phrase_audio(pid: str):

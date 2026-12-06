@@ -51,7 +51,7 @@ Windows-Kombis wie Alt+F4 und doppelt belegte Kombis werden abgelehnt.
 1. Discord starten, Sprachkanal betreten. In Voicebook unter **Aufnahme** „Discord-Mitschnitt starten“.
 2. Nach dem Stoppen wird automatisch ausgewertet. Unter **Stimmen** sortieren, benennen, bestätigen.
    Zu viele/zu wenige Stimmen? Unter **Ausgabe** die Trennschärfe ändern und „Neu auswerten“.
-3. Unter **Sätze** Text, Stimme und Emotion wählen, „Vertonen“, anhören, Tastenkombi setzen.
+3. Unter **Sätze** Text, Stimme und Emotion wählen, „Vertonen“, anhören, Tastenkombi setzen. Laufende und wartende Vertonungen zeigt das Popup unten rechts mit geschätztem Fortschritt; die Schätzung lernt aus Textlänge und den bisherigen Vertonungszeiten (`data/render_times.json`).
 4. VB-CABLE installieren, in Discord Eingabegerät „CABLE Output“ wählen. Unter **Ausgabe** dein Headset-Mikro
    wählen. Tastenkombi drücken: Discord hört Mikro + Clip.
 

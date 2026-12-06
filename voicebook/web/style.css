@@ -20,7 +20,7 @@ input { flex:1; }
 .badge { font-size:.75rem; padding:.1rem .5rem; border-radius:99px; background:#3a3d4a; color:var(--mut); }
 .badge.confirmed { background:var(--ok); color:#fff; }
 pre { background:var(--card); padding:1rem; border-radius:8px; overflow:auto; }
-#toast { position:fixed; bottom:1rem; right:1rem; background:var(--card); padding:.7rem 1rem; border-radius:8px; opacity:0; transition:opacity .2s; }
+#toast { position:fixed; bottom:1rem; left:1rem; background:var(--card); padding:.7rem 1rem; border-radius:8px; opacity:0; transition:opacity .2s; }
 #toast.show { opacity:1; }
 .list li { flex-wrap: wrap; }
 .clips { flex-basis:100%; display:none; margin:.4rem 0 0; padding:0; list-style:none; }
@@ -46,3 +46,23 @@ button.rec { background:var(--bad); border-color:var(--bad); }
 .stale { color:#faa61a; font-size:.8rem; }
 .help { color:var(--mut); font-size:.78rem; line-height:1.35; }
 .grid { align-items:start; }
+
+/* Warteschlange unten rechts */
+#queue { position:fixed; right:1rem; bottom:1rem; width:340px; max-width:calc(100vw - 2rem); background:var(--card);
+  border:1px solid #3a3d4a; border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.45); z-index:20; overflow:hidden;
+  transition:opacity .25s, transform .25s; }
+#queue.hidden { opacity:0; transform:translateY(12px); pointer-events:none; }
+#queue-head { width:100%; display:flex; justify-content:space-between; align-items:center; border:0; border-radius:0;
+  background:#2b2e3a; font-weight:600; padding:.55rem .8rem; }
+#queue ul { list-style:none; margin:0; padding:.4rem .6rem .6rem; display:grid; gap:.45rem; max-height:45vh; overflow:auto; }
+#queue.folded ul { display:none; }
+#queue li { display:grid; gap:.25rem; }
+#queue .q-text { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:.88rem; }
+#queue .q-info { display:flex; justify-content:space-between; color:var(--mut); font-size:.75rem; }
+#queue .q-bar { height:6px; background:#2b2e3a; border-radius:3px; overflow:hidden; }
+#queue .q-bar div { height:100%; width:0; background:var(--acc); border-radius:3px; transition:width .3s linear; }
+#queue li.queued .q-bar div { background:#4a4e5e; }
+#queue li.done .q-bar div { background:var(--ok); }
+#queue li.error .q-bar div { background:var(--bad); width:100%; }
+#queue li.error .q-info { color:var(--bad); }
+body.queue-open main { padding-bottom:16rem; }  /* Popup verdeckt nicht die letzten Zeilen */
