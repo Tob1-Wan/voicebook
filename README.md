@@ -1,6 +1,16 @@
 # Voicebook
 
-Privates, lokales Voice-Cloning-Tool. **Nicht zur Veröffentlichung gedacht.**
+Lokales Voice-Cloning-Tool für Windows: Voicebook schneidet Discord-Sprachchats mit, trennt die Aufnahme
+automatisch nach Sprechern, klont die Stimmen mit Qwen3-TTS und spielt vertonte Sätze per Tastenkombi
+zusammen mit deinem Headset-Mikro über ein virtuelles Audiogerät zurück in Discord. Alles läuft lokal auf
+deinem PC, es werden keine Audiodaten an externe Dienste geschickt.
+
+> [!WARNING]
+> **Nur für Bildungs- und Forschungszwecke.** Voice-Cloning kann missbraucht werden. Bitte lies den
+> [Haftungsausschluss](#haftungsausschluss) vollständig, bevor du Voicebook installierst oder benutzt.
+> Klone niemals die Stimme einer Person ohne deren ausdrückliche Einwilligung.
+
+## Features
 
 1. **Discord mitschneiden** – nur der Discord-Prozess (Per-App-Loopback via ProcTap), kein Bot, kein Spiel-Sound.
 2. **Stimmen automatisch trennen** – Sprache finden (Silero-VAD), Sprecher-Merkmale mit dem Encoder des
@@ -65,10 +75,12 @@ Alles andere holt der Installer: Python, PyTorch, Modelle, Microsoft-VC++-Runtim
 2. **`Installieren.bat`** doppelklicken. Lädt uv, ein eigenes Python 3.12, PyTorch passend zur GPU und das Qwen-Modell, alles in diesen Ordner (~10 GB).
 3. **`Starten.bat`** doppelklicken. Die WebUI öffnet sich unter <http://127.0.0.1:7861>.
 
-| PC | GPU | PyTorch | TTS-Modell (automatisch) |
-|---|---|---|---|
-| Hauptsystem | RTX 5070 Ti (Blackwell, 16 GB) | CUDA 13.0 bzw. 12.8 | Qwen3-TTS 1.7B Base |
-| Zweit-PC | RTX 3050 (Ampere) | CUDA 13.0 / 12.8 / 12.6 | Qwen3-TTS 0.6B Base |
+Getestet mit:
+
+| GPU | PyTorch | TTS-Modell (automatisch) |
+|---|---|---|
+| RTX 5070 Ti (Blackwell, 16 GB) | CUDA 13.0 bzw. 12.8 | Qwen3-TTS 1.7B Base |
+| RTX 3050 (Ampere) | CUDA 13.0 / 12.8 / 12.6 | Qwen3-TTS 0.6B Base |
 
 Optionen: `Installieren.bat -SkipCable` (VB-CABLE nicht installieren), `Installieren.bat -SkipModels` (Modell erst beim ersten Vertonen laden), `Installieren.bat -Reinstall` (Laufzeit neu aufsetzen, z. B. nach Treiber-Update).
 Das Modell lässt sich in `data\settings.json` über `"tts_model"` festlegen (`"auto"` = nach VRAM).
@@ -98,3 +110,47 @@ voicebook\ Programmcode (Backend + WebUI)
 uv run --no-project --python 3.12 --with-requirements requirements/base.txt --with-requirements requirements/dev.txt pytest
 python scripts/build_zip.py   # -> dist/Voicebook-<version>.zip
 ```
+
+## Verwendete Modelle und Bibliotheken
+
+Voicebook bündelt keine Modelle, der Installer lädt sie von Hugging Face bzw. PyPI. Für jedes Modell und jede
+Bibliothek gelten deren eigene Lizenz- und Nutzungsbedingungen, die du selbst prüfen und einhalten musst:
+
+- [Qwen3-TTS](https://huggingface.co/Qwen) (Voice Cloning, Sprecher-Merkmale)
+- [Whisper](https://huggingface.co/openai/whisper-large-v3-turbo) (Transkription)
+- [emotion2vec+](https://huggingface.co/emotion2vec/emotion2vec_plus_large) über FunASR (Emotionserkennung, optional)
+- [Silero VAD](https://github.com/snakers4/silero-vad) (Spracherkennung)
+- [ProcTap](https://pypi.org/project/proc-tap/) (Per-App-Mitschnitt)
+- [VB-CABLE](https://vb-audio.com/Cable/) (virtuelles Audiogerät, Donationware von VB-Audio)
+
+## Haftungsausschluss
+
+**Voicebook ist ausschließlich für Bildungs- und Forschungszwecke gedacht**, etwa um zu verstehen, wie
+Sprechertrennung und Voice-Cloning funktionieren und wie leicht sich Stimmen heute nachahmen lassen.
+
+- **Keine Gewährleistung, keine Haftung.** Die Software wird so bereitgestellt, wie sie ist („as is“), ohne
+  jegliche ausdrückliche oder stillschweigende Gewährleistung, insbesondere für Funktionsfähigkeit,
+  Fehlerfreiheit oder Eignung für einen bestimmten Zweck. Die Autoren haften nicht für Schäden, Verluste,
+  Rechtsverletzungen oder sonstige Folgen, die aus der Nutzung oder Nichtnutzbarkeit der Software entstehen,
+  soweit gesetzlich zulässig.
+- **Eigene Verantwortung.** Wer Voicebook installiert oder benutzt, tut das auf eigenes Risiko und ist allein
+  für die Nutzung und die erzeugten Inhalte verantwortlich.
+- **Einwilligung einholen.** Nimm nur Personen auf und klone nur Stimmen von Personen, die vorher
+  ausdrücklich zugestimmt haben, und zwar sowohl dem Mitschnitt als auch dem Klonen und der Wiedergabe ihrer
+  geklonten Stimme. Die Einwilligung kann jederzeit widerrufen werden, lösche dann Clips und Stimmen.
+- **Missbrauch ist untersagt.** Verboten ist insbesondere, geklonte Stimmen zu nutzen, um andere zu täuschen,
+  sich als eine andere Person auszugeben, zu betrügen (z. B. Enkeltrick, Social Engineering, Umgehen von
+  Stimm-Authentifizierung), zu belästigen, zu verleumden, Desinformation zu verbreiten oder Personen ohne
+  deren Zustimmung Äußerungen in den Mund zu legen.
+- **Gesetze und Nutzungsbedingungen beachten.** Halte die in deinem Land geltenden Gesetze ein, in Deutschland
+  z. B. die Vertraulichkeit des nicht öffentlich gesprochenen Wortes (§ 201 StGB), das allgemeine
+  Persönlichkeitsrecht und die DSGVO. Beachte außerdem die
+  [Nutzungsbedingungen](https://discord.com/terms) und
+  [Community-Richtlinien](https://discord.com/guidelines) von Discord sowie die Lizenzen der verwendeten
+  Modelle.
+- **Kennzeichnen.** Mache für alle Zuhörer erkennbar, wenn eine Stimme künstlich erzeugt ist.
+
+Voicebook steht in keiner Verbindung zu Discord, Alibaba/Qwen, OpenAI oder VB-Audio. Alle Marken gehören
+ihren jeweiligen Inhabern.
+
+Dieser Hinweis ist keine Rechtsberatung. Wenn du dir unsicher bist, ob eine Nutzung erlaubt ist, lass es.
