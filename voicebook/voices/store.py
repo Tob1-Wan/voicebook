@@ -14,6 +14,40 @@ from .. import paths
 _EMPTY: dict[str, Any] = {"voices": {}, "phrases": {}, "keybinds": {}, "emotions": {}}
 
 
+def _remove_if_empty(d: Path) -> None:
+    """Leeren Stimmen-Unterordner entfernen (nie VOICES_DIR selbst)."""
+    try:
+        if d.resolve() != paths.VOICES_DIR.resolve() and d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
+    except OSError:
+        pass  # z. B. gerade wieder befüllt oder von Windows gesperrt
+
+
+def _delete_clip_file(rel: str | None) -> None:
+    """Clip-Datei löschen und ihren Ordner gleich mit, wenn er dadurch leer wird."""
+    if not rel or rel == "demo.wav":
+        return
+    f = paths.VOICES_DIR / rel
+    f.unlink(missing_ok=True)
+    _remove_if_empty(f.parent)
+
+
+def prune_empty_voice_dirs() -> int:
+    """Beim Start: leere Ordner unter data/voices aufräumen (auch Altlasten). Gibt die Anzahl zurück."""
+    if not paths.VOICES_DIR.is_dir():
+        return 0
+    n = 0
+    for d in sorted((p for p in paths.VOICES_DIR.rglob("*") if p.is_dir()),
+                    key=lambda p: len(p.parts), reverse=True):  # tiefste zuerst
+        if not any(d.iterdir()):
+            try:
+                d.rmdir()
+                n += 1
+            except OSError:
+                pass
+    return n
+
+
 class Store:
     def __init__(self, file: Path | None = None) -> None:
         self.file = file or paths.DB_FILE
@@ -106,10 +140,11 @@ class Store:
                 keep = [c for c in v["clips"] if c.get("recording") != recording]
                 for c in v["clips"]:
                     if c.get("recording") == recording:
-                        (paths.VOICES_DIR / c["file"]).unlink(missing_ok=True)
+                        _delete_clip_file(c.get("file"))
                 v["clips"] = keep
                 if not keep and v["status"] == "detected" and v.get("embedding") is not None:
                     del self._data["voices"][vid]
+                    _remove_if_empty(paths.VOICES_DIR / vid)
             self._save()
 
     def delete_clip(self, vid: str, idx: int) -> dict | None:
@@ -118,8 +153,7 @@ class Store:
             if v is None or not 0 <= idx < len(v["clips"]):
                 return None
             c = v["clips"].pop(idx)
-            if c.get("file") and c["file"] != "demo.wav":
-                (paths.VOICES_DIR / c["file"]).unlink(missing_ok=True)
+            _delete_clip_file(c.get("file"))
             self._save()
             return v
 
@@ -154,8 +188,8 @@ class Store:
             if v is None:
                 return False
             for c in v["clips"]:
-                if c.get("file") and c["file"] != "demo.wav":
-                    (paths.VOICES_DIR / c["file"]).unlink(missing_ok=True)
+                _delete_clip_file(c.get("file"))
+            _remove_if_empty(paths.VOICES_DIR / vid)  # auch ohne Clips angelegte Ordner
             for p in self._data["phrases"].values():
                 if p.get("voice_id") == vid:
                     p["voice_id"] = None
