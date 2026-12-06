@@ -20,7 +20,7 @@ from .audio import capture
 from .eta import RenderTimes
 from .jobs import JobManager
 from .tts.engine import engine
-from .voices.store import Store
+from .voices.store import Store, prune_empty_voice_dirs
 
 log = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).parent / "web"
@@ -102,6 +102,8 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
                render_times: RenderTimes | None = None) -> FastAPI:
     paths.ensure_dirs()
     db = store or Store()
+    if (n := prune_empty_voice_dirs()):
+        log.info("%d leere Stimmen-Ordner entfernt", n)
     rec = recorder or capture.Recorder()
     jm = jobs or JobManager()
     times = render_times or RenderTimes()
