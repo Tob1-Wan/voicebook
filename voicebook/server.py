@@ -509,9 +509,9 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
         def run(progress):
             name = f"{pid}.wav"
             meta["cold"] = cold = not _worker_status()["running"]
-            t0 = time.time()
+            t0 = time.perf_counter()
             res = renderer(snapshot, v, cat(), paths.SOUNDS_DIR / name, progress)
-            times.record(meta["chars"], time.time() - t0, cold, settings.load().get("tts_model"))
+            times.record(meta["chars"], time.perf_counter() - t0, cold, settings.load().get("tts_model"))
             db.update_phrase(pid, file=name, stale=False, rendered=res)
             if state["router"] is not None:
                 state["router"]._cache.pop(str(paths.SOUNDS_DIR / name), None)

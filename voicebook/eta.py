@@ -63,7 +63,7 @@ class RenderTimes:
         return round(est, 1)
 
     def record(self, chars: int, seconds: float, cold: bool = False, model: str | None = None) -> None:
-        if seconds <= 0:
+        if seconds < 0:
             return
         with self._lock:
             self.samples.append({"chars": int(chars), "seconds": round(float(seconds), 2), "cold": bool(cold),
