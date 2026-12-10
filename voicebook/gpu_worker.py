@@ -29,6 +29,7 @@ REGISTRY = {
     "speaker_embedding": "voicebook.ml:speaker_embedding",
     "transcribe": "voicebook.ml:transcribe",
     "classify_emotion": "voicebook.ml:classify_emotion",
+    "separate_voices": "voicebook.ml:separate_voices",
     "release_analysis_models": "voicebook.ml:release_analysis_models",
     "clone": "voicebook.gpu_worker:_clone",
 }
@@ -190,6 +191,9 @@ class RemoteBackend:
 
     def classify_emotion(self, a16):
         return self.w.call("classify_emotion", a16)
+
+    def separate_voices(self, src, dst):
+        return self.w.call("separate_voices", str(src), str(dst))
 
     def release_analysis_models(self):
         return self.w.call("release_analysis_models")

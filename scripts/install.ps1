@@ -177,7 +177,7 @@ if ($LASTEXITCODE -ne 0) { Fail "PyTorch-GPU-Test fehlgeschlagen. Treiber aktual
 
 # --- 6. Modelle vorab laden -------------------------------------------------
 if (-not $SkipModels) {
-    Step "Lade KI-Modelle (einmalig, einige GB): Qwen3-TTS, Whisper, emotion2vec"
+    Step "Lade KI-Modelle (einmalig, einige GB): Qwen3-TTS, Whisper, emotion2vec, Demucs"
     $env:VOICEBOOK_ROOT = $Root
     Push-Location $Root
     & $Py -m voicebook.prefetch

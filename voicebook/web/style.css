@@ -66,3 +66,18 @@ button.rec { background:var(--bad); border-color:var(--bad); }
 #queue li.error .q-bar div { background:var(--bad); width:100%; }
 #queue li.error .q-info { color:var(--bad); }
 body.queue-open main { padding-bottom:16rem; }  /* Popup verdeckt nicht die letzten Zeilen */
+
+/* Discord/Ingame-Schalter */
+.switch { display:flex; border:1px solid #3a3d4a; border-radius:99px; overflow:hidden; }
+.switch button { background:none; border:0; border-radius:0; color:var(--mut); padding:.3rem .9rem; font-size:.85rem; }
+.switch button.active { background:var(--acc); color:#fff; }
+body.mode-ingame .switch button.active { background:#e67e22; }
+body:not(.mode-ingame) .ingame-only { display:none; }
+body.mode-ingame .discord-only { display:none; }
+label.check { display:flex; align-items:center; gap:.4rem; color:var(--mut); white-space:nowrap; }
+label.check input { flex:0 0 auto; }
+#game-apps { max-width:14rem; }
+.badge.ingame { background:#e67e22; color:#fff; }
+header { gap:1rem; flex-wrap:wrap; }
+nav { display:flex; flex-wrap:wrap; }
+.switch button, .pill { white-space:nowrap; }

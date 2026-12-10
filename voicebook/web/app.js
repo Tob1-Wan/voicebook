@@ -112,6 +112,8 @@ async function loadVoices() {
       await api("POST", `/api/voices/${v.id}/merge`, { source: merge.value }); toast("Zusammengeführt"); loadAll();
     };
     const badge = el("span", { className: "badge " + v.status, textContent: v.status === "confirmed" ? "bestätigt" : "erkannt" });
+    const src = v.source === "discord" ? "" : el("span", { className: "badge ingame", textContent: v.source === "ingame" ? "🎮 Ingame" : "🎮 + Discord",
+      title: "Clips stammen aus Spiel-Aufnahmen. Vertonungen werden an den Klang der Vorlage angeglichen." });
     const emo = Object.entries(v.emotions).map(([k, n]) => `${emoLabel(k).split(" ")[0]} ${n}`).join("  ");
     const toggle = el("button", { className: "ghost", textContent: `${v.clips.length} Clips  ${emo}` });
     const clips = el("ul", { className: "clips" + (openVoices.has(v.id) ? " open" : "") });
@@ -126,7 +128,7 @@ async function loadVoices() {
         el("span", { className: "hint", textContent: auto }), sel,
         btn("✕", async () => { await api("DELETE", `/api/voices/${v.id}/clips/${i}`); loadAll(); }, "ghost")));
     });
-    ul.append(el("li", {}, name, badge, toggle, merge, confirm, del, clips));
+    ul.append(el("li", {}, name, badge, src, toggle, merge, confirm, del, clips));
   }
   const sel = $("#phrase-voice"); const keep = sel.value;
   sel.replaceChildren(el("option", { value: "", textContent: "Stimme wählen" }));
@@ -198,8 +200,10 @@ async function loadPhrases() {
       await api("POST", `/api/phrases/${p.id}/render`); toast("Wird vertont…"); pollJobs();
     });
     const listen = btn("▶ Anhören", () => preview(`/api/phrases/${p.id}/audio`), "ghost");
-    const play = btn("In Discord", async () => { const r = await api("POST", `/api/phrases/${p.id}/play`);
-      toast(r.playing ? "Spielt in Discord" : "Gestoppt"); }, "ghost");
+    const target = mode === "ingame" ? "im Spiel" : "in Discord";
+    const play = btn(mode === "ingame" ? "Ins Spiel" : "In Discord", async () => { const r = await api("POST", `/api/phrases/${p.id}/play`);
+      toast(r.playing ? `Spielt ${target}` : "Gestoppt"); }, "ghost");
+    if (p.rendered && p.rendered.fx) listen.title = "Klang an die Vorlage angeglichen";
     listen.disabled = play.disabled = !p.file;
     ul.append(el("li", {}, text, vsel, emo, hotkeyField(p), render, listen, play,
       btn("Löschen", async () => { await api("DELETE", `/api/phrases/${p.id}`); loadPhrases(); }, "danger"),
@@ -222,10 +226,13 @@ async function loadCapture() {
   const s = await api("GET", "/api/capture");
   capturing = s.running;
   const b = $("#btn-rec");
-  b.textContent = s.running ? "Mitschnitt stoppen" : "Discord-Mitschnitt starten";
+  const ingame = s.mode === "ingame";
+  b.textContent = s.running ? "Mitschnitt stoppen" : ingame ? "Spiel-Mitschnitt starten" : "Discord-Mitschnitt starten";
   b.classList.toggle("rec", s.running);
-  $("#rec-info").textContent = s.running ? `läuft · ${fmtTime(s.seconds)}`
-    : !s.supported ? "nur unter Windows" : s.discord_pids.length ? "Discord gefunden" : "Discord läuft nicht";
+  const found = ingame ? (!s.game ? "kein Spiel gewählt" : s.game_pids.length ? `${s.game} gefunden` : `${s.game} läuft nicht`)
+    : s.discord_pids.length ? "Discord gefunden" : "Discord läuft nicht";
+  $("#rec-info").textContent = s.running ? `läuft · ${s.target || ""} · ${fmtTime(s.seconds)}`
+    : !s.supported ? "nur unter Windows" : found;
   $("#rec-level").style.width = `${Math.min(100, s.level * 100)}%`;
 }
 $("#btn-rec").onclick = async () => {
@@ -249,6 +256,8 @@ async function loadRecordings() {
     for (let k = 1; k <= 10; k++) nsel.append(el("option", { value: k, textContent: `${k} Sprecher` }));
     ul.append(el("li", {}, btn("▶", () => preview(`/api/recordings/${encodeURIComponent(r.name)}/audio`), "ghost"),
       el("span", { className: "grow", textContent: r.name }),
+      r.ingame ? el("span", { className: "badge ingame", textContent: "🎮" }) : "",
+      r.separated ? btn("▶ Stimmen", () => preview(`/api/recordings/${encodeURIComponent(r.name)}/voices_audio`), "ghost") : "",
       el("span", { className: "badge", textContent: `${fmtTime(r.seconds)} · ${r.mb} MB${r.analyzed ? " · ausgewertet" : ""}` }),
       nsel,
       btn(r.analyzed ? "Neu auswerten" : "Auswerten", async () => {
@@ -376,7 +385,9 @@ async function loadAudio() {
   fill("mic_device", devs.inputs, "Windows-Standard");
   fill("output_device", devs.outputs, devs.cable ? `automatisch (${devs.cable})` : "automatisch (kein Kabel gefunden!)");
   fill("monitor_device", devs.outputs, "nicht mithören");
-  for (const k of ["mic_gain", "clip_gain", "monitor_gain", "speaker_threshold", "language", "tts_model", "gpu_idle_unload_s"])
+  fill("ingame_output_device", devs.outputs, "wie Discord");
+  for (const k of ["mic_gain", "clip_gain", "monitor_gain", "speaker_threshold", "language", "tts_model", "gpu_idle_unload_s",
+    "voice_fx", "separation_model"])
     f.elements[k].value = cfg[k];
   f.elements.router_autostart.value = String(cfg.router_autostart);
   f.elements.auto_analyze.value = String(cfg.auto_analyze);
@@ -390,12 +401,15 @@ $("#audio-form").onsubmit = async (ev) => {
   ev.preventDefault();
   const f = ev.target.elements;
   const data = {};
-  for (const k of ["mic_device", "output_device", "monitor_device", "language", "tts_model"]) data[k] = f[k].value || null;
+  for (const k of ["mic_device", "output_device", "monitor_device", "ingame_output_device", "language", "tts_model",
+    "voice_fx", "separation_model"]) data[k] = f[k].value || null;
   for (const k of ["mic_gain", "clip_gain", "monitor_gain", "speaker_threshold", "gpu_idle_unload_s"]) data[k] = parseFloat(f[k].value);
   data.router_autostart = f.router_autostart.value === "true";
   data.auto_analyze = f.auto_analyze.value === "true";
   data.tts_model = data.tts_model || "auto";
   data.language = data.language || "German";
+  data.voice_fx = data.voice_fx || "auto";
+  data.separation_model = data.separation_model || "htdemucs";
   try { cfg = await api("PUT", "/api/settings", data); toast("Gespeichert"); loadRouter(); } catch (e) { toast(e.message); }
 };
 
@@ -421,7 +435,7 @@ async function loadRouter() {
   pill.title = s.error || "";
   $("#btn-router").textContent = s.running ? "Ausgabe stoppen" : "Ausgabe starten";
   $("#router-info").textContent = s.running && s.devices
-    ? `Mikro: ${s.devices.mic || "-"} → ${s.devices.output}${s.devices.monitor ? ` · Mithören: ${s.devices.monitor}` : ""}`
+    ? `${mode === "ingame" ? "🎮 " : ""}Mikro: ${s.devices.mic || "-"} → ${s.devices.output}${s.devices.monitor ? ` · Mithören: ${s.devices.monitor}` : ""}`
     : s.error || "";
 }
 $("#btn-router").onclick = async () => {
@@ -434,12 +448,54 @@ async function loadStatus() {
   $("#status").textContent = JSON.stringify(await api("GET", "/api/status"), null, 2);
 }
 
+// --- Discord / Ingame ---------------------------------------------------------
+let mode = "discord";
+function showMode(m) {
+  mode = m;
+  document.body.classList.toggle("mode-ingame", m === "ingame");
+  document.querySelectorAll("#mode-switch button").forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
+}
+document.querySelectorAll("#mode-switch button").forEach((b) => b.onclick = async () => {
+  if (capturing) return toast("Erst den laufenden Mitschnitt stoppen");
+  try {
+    const s = await api("PUT", "/api/settings", { mode: b.dataset.mode });
+    showMode(s.mode);
+    toast(s.mode === "ingame" ? "Ingame: Spiel-Audio aufnehmen, Soundboard in den Ingame-Voicechat" : "Discord-Modus");
+    if (s.mode === "ingame") loadGameApps();
+    loadCapture(); loadPhrases(); loadRouter();
+  } catch (e) { toast(e.message); }
+});
+
+async function saveGame(exe) {
+  try { const s = await api("PUT", "/api/settings", { game_process: exe || null }); $("#game-exe").value = s.game_process || ""; loadCapture(); }
+  catch (e) { toast(e.message); }
+}
+async function loadGameApps() {
+  const s = await api("GET", "/api/settings");
+  $("#game-exe").value = s.game_process || "";
+  $("#game-separate").checked = s.separate_game_audio !== false;
+  let apps = [];
+  try { apps = await api("GET", "/api/capture/apps"); } catch (e) { /* Liste ist nur eine Hilfe */ }
+  const sel = $("#game-apps");
+  sel.replaceChildren(el("option", { value: "", textContent: apps.length ? "Programm mit Ton wählen…" : "keine Programme mit Ton gefunden" }));
+  for (const a of apps) sel.append(el("option", { value: a.exe, textContent: a.discord ? `${a.exe} (Discord)` : a.exe }));
+  sel.value = apps.some((a) => a.exe === s.game_process) ? s.game_process : "";
+  $("#game-list").replaceChildren(...apps.map((a) => el("option", { value: a.exe })));
+}
+$("#game-apps").onchange = () => { if ($("#game-apps").value) saveGame($("#game-apps").value); };
+$("#game-exe").onchange = () => saveGame($("#game-exe").value.trim());
+$("#btn-apps").onclick = () => loadGameApps();
+$("#game-separate").onchange = async () => {
+  try { await api("PUT", "/api/settings", { separate_game_audio: $("#game-separate").checked }); } catch (e) { toast(e.message); }
+};
+
 async function loadAll(reloadEmotions = false) {
   if (reloadEmotions || !emotions.length) await loadEmotions();
   await loadVoices(); await loadPhrases();
 }
 
-api("GET", "/api/status").then((s) => { $("#version").textContent = "v" + s.version; });
+api("GET", "/api/status").then((s) => { $("#version").textContent = "v" + s.version; showMode(s.mode || "discord");
+  if (s.mode === "ingame") loadGameApps(); loadPhrases(); });
 loadAll(); loadCapture(); loadRecordings(); pollJobs(); loadRouter();
 setInterval(() => { if (capturing || document.querySelector("#tab-capture.active")) loadCapture(); }, 1000);
 setInterval(loadRouter, 3000);

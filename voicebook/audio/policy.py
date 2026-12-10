@@ -9,6 +9,12 @@ Mikrofonqualität, Rauschen und Kompression. Deshalb gilt überall:
   (dann nur verlustarm und nur an genau dieser Stelle)
 * Speichern verlustfrei als WAV (float32) in Originalrate
 
+Ausnahmen (bewusst, weil es sonst nicht geht):
+* Ingame-Modus: Spielgeräusche werden vor dem Schneiden per Demucs entfernt
+  (audio/separate.py), geschnitten wird dann aus der Stimmen-Spur.
+* Vertonte Sätze dürfen nachträglich an den Referenz-Clip angeglichen werden
+  (audio/degrade.py), damit sie dieselbe schlechte Headset-Qualität haben.
+
 Diarization/VAD dürfen intern eine *Analysekopie* bearbeiten (z. B. Mono, 16 kHz),
 aber geschnitten und gespeichert wird immer aus dem unbearbeiteten Original.
 """

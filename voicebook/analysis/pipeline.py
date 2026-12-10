@@ -1,5 +1,7 @@
-"""Auswertung einer Discord-Aufnahme: Stimmen finden, Clips schneiden,
-transkribieren, Emotion erkennen. Clips kommen immer unbearbeitet aus dem Original."""
+"""Auswertung einer Aufnahme: Stimmen finden, Clips schneiden, transkribieren,
+Emotion erkennen. Discord: Clips kommen unbearbeitet aus dem Original. Ingame:
+zuerst werden die Spielgeräusche entfernt (Demucs), geschnitten wird dann aus
+der Stimmen-Spur."""
 
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ import numpy as np
 import soundfile as sf
 
 from .. import ml, paths, settings
-from ..audio import policy
+from ..audio import capture, policy
 from ..voices.store import Store
 from . import diarize
 
@@ -25,8 +27,16 @@ def analyze_recording(path: Path, store: Store, progress: Progress = lambda p, m
     threshold = float(cfg["speaker_threshold"])
     max_clips = int(cfg["max_clips_per_voice"])
 
-    progress(0.02, "Lade Aufnahme")
-    raw, sr = sf.read(str(path), dtype="float32", always_2d=True)
+    source = path
+    if capture.is_ingame_recording(path.name) and cfg.get("separate_game_audio", True):
+        sep = paths.separated_path(path.name)
+        if not sep.exists() or sep.stat().st_mtime < path.stat().st_mtime:
+            progress(0.02, "Entferne Spielgeräusche (dauert etwa 1/10 der Aufnahmelänge)")
+            backend.separate_voices(path, sep)
+        source = sep
+
+    progress(0.04, "Lade Aufnahme")
+    raw, sr = sf.read(str(source), dtype="float32", always_2d=True)
     mono = ml.to_mono(raw)
     a16 = backend.resample(mono, sr, 16000)
 

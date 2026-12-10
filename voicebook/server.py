@@ -8,7 +8,7 @@ import re
 import sys
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__, emotions, hotkeys, paths, settings, system
-from .audio import capture
+from .audio import capture, degrade
 from .eta import RenderTimes
 from .jobs import JobManager
 from .tts.engine import engine
@@ -76,6 +76,35 @@ def _default_renderer(phrase: dict, voice: dict, cat: dict, out: Path, progress)
     res = w.call("clone", phrase["text"], voice, phrase.get("emotion") or "neutral", cat, out)
     res["message"] = f"{res['seconds']} s vertont"
     return res
+
+
+def voice_source(v: dict) -> str:
+    """Woher die Clips einer Stimme stammen: discord, ingame oder mixed."""
+    kinds = {"ingame" if capture.is_ingame_recording(c.get("recording") or "") else "discord" for c in v["clips"]}
+    return kinds.pop() if len(kinds) == 1 else ("mixed" if kinds else "discord")
+
+
+def fx_mode(voice: dict) -> str:
+    """Welche Klang-Angleichung nach dem Vertonen: Einstellung, bei "auto" nur für Ingame-Stimmen."""
+    m = settings.load().get("voice_fx") or "auto"
+    if m == "auto":
+        return "match" if voice_source(voice) != "discord" else "off"
+    return m if m in degrade.MODES else "off"
+
+
+def apply_voice_fx(out: Path, ref_file: str | None, mode: str) -> bool:
+    """Gleicht eine fertige Vertonung an den Referenz-Clip an (überschreibt die Datei)."""
+    import soundfile as sf  # noqa: PLC0415
+
+    if mode == "off":
+        return False
+    gen, sr = sf.read(str(out), dtype="float32")
+    ref, ref_sr = None, None
+    if ref_file and (paths.VOICES_DIR / ref_file).exists():
+        ref, ref_sr = sf.read(str(paths.VOICES_DIR / ref_file), dtype="float32", always_2d=True)
+    y = degrade.apply(gen if gen.ndim == 1 else gen.mean(axis=1), sr, ref, ref_sr, mode)
+    sf.write(str(out), y, sr, subtype="FLOAT")
+    return True
 
 
 def _worker_status() -> dict:
@@ -189,6 +218,7 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
             "gpu": system.gpu_info(),
             "tts": {"model": engine.model_id},
             "ki": _worker_status(),
+            "mode": settings.load().get("mode", "discord"),
             "capture": {"supported": capture.is_supported(), **rec.status()},
             "router": r.status() if r else {"running": False, "error": None},
             "hotkeys": {"registered": getattr(hk, "registered", {}),
@@ -202,6 +232,12 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
 
     @app.put("/api/settings")
     def put_settings(data: dict):
+        if data.get("mode") not in (None, "discord", "ingame"):
+            raise HTTPException(400, "mode muss discord oder ingame sein")
+        if data.get("voice_fx") not in (None, "auto", *degrade.MODES):
+            raise HTTPException(400, "Unbekannte Klang-Einstellung")
+        if data.get("game_process"):
+            data["game_process"] = PureWindowsPath(str(data["game_process"]).strip()).name
         if data.get("stop_hotkey"):
             try:
                 data["stop_hotkey"] = hotkeys.normalize(data["stop_hotkey"])
@@ -213,7 +249,8 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
         new = settings.save(data)
         if state["hotkeys"] is not None and old.get("stop_hotkey") != new.get("stop_hotkey"):
             reload_hotkeys()
-        audio_keys = ("mic_device", "output_device", "monitor_device", "mic_gain", "clip_gain", "monitor_gain")
+        audio_keys = ("mic_device", "output_device", "monitor_device", "mic_gain", "clip_gain", "monitor_gain",
+                      "mode", "ingame_output_device")
         r = state["router"]
         if r is not None and r.running and any(old[k] != new[k] for k in audio_keys):
             r.stop()
@@ -257,15 +294,25 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
         used = db.phrase_with_hotkey(combo)
         return {"hotkey": combo, "used_by": used["id"] if used else None}
 
-    # --- Discord-Mitschnitt ---------------------------------------------
+    # --- Mitschnitt (Discord oder Spiel) --------------------------------
     @app.get("/api/capture")
     def capture_status():
-        return {"supported": capture.is_supported(), "discord_pids": capture.find_discord_pids(), **rec.status()}
+        cfg = settings.load()
+        game = cfg.get("game_process")
+        return {"supported": capture.is_supported(), "discord_pids": capture.find_discord_pids(),
+                "game": game, "game_pids": capture.find_pids(game) if game else [],
+                **rec.status(), "mode": rec.mode if rec.running else cfg.get("mode", "discord")}
+
+    @app.get("/api/capture/apps")
+    def capture_apps():
+        """Programme mit Ton (für die Spiel-Auswahl im Ingame-Modus)."""
+        return capture.list_audio_apps()
 
     @app.post("/api/capture/start")
     def capture_start():
+        cfg = settings.load()
         try:
-            return rec.start()
+            return rec.start(mode=cfg.get("mode", "discord"), game=cfg.get("game_process"))
         except capture.CaptureError as e:
             log.exception("Mitschnitt-Start fehlgeschlagen")
             raise HTTPException(409, str(e)) from e
@@ -310,7 +357,8 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
             except Exception:  # noqa: BLE001
                 seconds = None
             out.append({"name": p.name, "seconds": seconds, "mb": round(p.stat().st_size / 1e6, 1),
-                        "analyzed": p.name in used})
+                        "analyzed": p.name in used, "ingame": capture.is_ingame_recording(p.name),
+                        "separated": paths.separated_path(p.name).exists()})
         return out
 
     @app.post("/api/recordings/{name}/analyze")
@@ -324,9 +372,19 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
     def recording_audio(name: str):
         return FileResponse(_rec_path(name), media_type="audio/wav")
 
+    @app.get("/api/recordings/{name}/voices_audio")
+    def recording_voices_audio(name: str):
+        """Ingame: Stimmen-Spur nach dem Entfernen der Spielgeräusche (zum Probehören)."""
+        _rec_path(name)
+        sep = paths.separated_path(name)
+        if not sep.exists():
+            raise HTTPException(404, "Noch nicht ausgewertet")
+        return FileResponse(sep, media_type="audio/wav")
+
     @app.delete("/api/recordings/{name}")
     def delete_recording(name: str):
         _rec_path(name).unlink()
+        paths.separated_path(name).unlink(missing_ok=True)
         return {"ok": True}
 
     # --- KI-Prozess -----------------------------------------------------
@@ -373,7 +431,7 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
     def _voice_out(v: dict) -> dict:
         clips = [{**c, "emotion_effective": emotions.clip_emotion(c)} for c in v["clips"]]
         return {**{k: val for k, val in v.items() if k != "embedding"}, "emotions": emotions.summary(v["clips"]),
-                "clips": clips}
+                "clips": clips, "source": voice_source(v)}
 
     @app.get("/api/voices")
     def list_voices():
@@ -514,6 +572,14 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
             t0 = time.perf_counter()
             res = renderer(snapshot, v, cat(), paths.SOUNDS_DIR / name, progress)
             times.record(meta["chars"], time.perf_counter() - t0, cold, settings.load().get("tts_model"))
+            fx = fx_mode(v)
+            if fx != "off" and (paths.SOUNDS_DIR / name).exists():
+                try:
+                    apply_voice_fx(paths.SOUNDS_DIR / name, res.get("reference"), fx)
+                    res["fx"] = fx
+                    res["message"] = f"{res.get('message', 'vertont')}, Klang an Vorlage angeglichen"
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Klang-Angleichung fehlgeschlagen: %s", e)
             db.update_phrase(pid, file=name, stale=False, rendered=res)
             if state["router"] is not None:
                 state["router"]._cache.pop(str(paths.SOUNDS_DIR / name), None)

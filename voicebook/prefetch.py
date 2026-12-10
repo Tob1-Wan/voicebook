@@ -45,6 +45,13 @@ def main() -> int:
         snapshot_download(MODEL_ID)
     except Exception as e:  # noqa: BLE001
         print(f"  übersprungen: {e}", flush=True)
+    try:
+        from demucs.pretrained import get_model  # noqa: PLC0415
+
+        print("- Demucs (Ingame: Spielgeräusche entfernen): htdemucs", flush=True)
+        get_model("htdemucs")
+    except Exception as e:  # noqa: BLE001
+        print(f"  übersprungen: {e}", flush=True)
     return 0 if ok else 1
 
 
