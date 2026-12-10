@@ -1,13 +1,16 @@
-"""Discord-Mitschnitt per Prozess-Loopback (nur Discord, kein Spiel-Sound, kein Bot).
+"""Mitschnitt per Prozess-Loopback: nur Discord (Modus Discord) oder nur das Spiel
+(Modus Ingame), kein Bot, nichts im Spiel verändert.
 
 Nutzt ProcTap (WASAPI `ActivateAudioInterfaceAsync` mit
 PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, ab Windows 10 2004). Ziel ist
-der Haupt-Discord-Prozess, damit alle Unterprozesse (die den Ton ausgeben) mit
-erfasst werden. Format: 48 kHz, Stereo, float32, wird 1:1 als WAV gespeichert.
+der Hauptprozess (Discord bzw. Spiel), damit alle Unterprozesse (die den Ton
+ausgeben) mit erfasst werden. Im Ingame-Modus landen Spielgeräusche UND
+Voicechat in der Aufnahme, die Trennung passiert erst beim Auswerten. Format: 48 kHz, Stereo, float32, wird 1:1 als WAV gespeichert.
 """
 
 from __future__ import annotations
 
+import re
 import sys
 import threading
 import time
@@ -24,29 +27,79 @@ CHANNELS = 2
 DISCORD_NAMES = {"discord.exe", "discordptb.exe", "discordcanary.exe"}
 
 
-def _discord_procs() -> list:
+def _procs(names: set[str]) -> list:
     import psutil
 
+    names = {n.lower() for n in names}
     out = []
     for p in psutil.process_iter():
         try:
-            if p.name().lower() in DISCORD_NAMES:
+            if p.name().lower() in names:
                 out.append(p)
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
     return out
 
 
+def _discord_procs() -> list:
+    return _procs(DISCORD_NAMES)
+
+
 def find_discord_pids() -> list[int]:
     return [p.pid for p in _discord_procs()]
 
 
+def find_pids(exe: str) -> list[int]:
+    return [p.pid for p in _procs({exe})]
+
+
 def find_discord_root_pid() -> int | None:
     """Haupt-Discord-Prozess (dessen Elternprozess kein Discord ist)."""
+    return _root_pid(_discord_procs())
+
+
+def find_root_pid(exe: str) -> int | None:
+    """Hauptprozess eines Programms (z. B. Spiel), dessen Elternprozess nicht dasselbe Programm ist."""
+    return _root_pid(_procs({exe}))
+
+
+# Prozesse, die nie das Spiel sind (Windows-Dienste, Voicebook selbst usw.)
+_NOT_GAMES = {"audiodg.exe", "svchost.exe", "explorer.exe", "system", "idle", "python.exe", "pythonw.exe",
+              "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "msedgewebview2.exe",
+              "runtimebroker.exe", "textinputhost.exe"}
+
+
+def list_audio_apps() -> list[dict]:
+    """Programme, die gerade eine Audio-Sitzung haben (Spiel, Browser, Discord ...), für die Auswahl
+    im Ingame-Modus. Ohne pycaw (oder nicht unter Windows) leer, dann tippt man den exe-Namen ein."""
+    try:
+        from pycaw.pycaw import AudioUtilities  # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        return []
+    out: dict[str, dict] = {}
+    try:
+        sessions = AudioUtilities.GetAllSessions()
+    except Exception:  # noqa: BLE001
+        return []
+    for s in sessions:
+        try:
+            proc = s.Process
+            if proc is None:
+                continue
+            name = proc.name()
+        except Exception:  # noqa: BLE001
+            continue
+        if name.lower() in _NOT_GAMES:
+            continue
+        out.setdefault(name.lower(), {"exe": name, "pid": proc.pid, "discord": name.lower() in DISCORD_NAMES})
+    return sorted(out.values(), key=lambda a: (a["discord"], a["exe"].lower()))
+
+
+def _root_pid(procs: list) -> int | None:
     import psutil
 
     info = []
-    for p in _discord_procs():
+    for p in procs:
         try:
             info.append((p.pid, p.ppid(), p.create_time()))
         except (psutil.NoSuchProcess, psutil.AccessDenied):
@@ -74,8 +127,19 @@ def _default_source_factory(pid: int, on_data):
     return cls(pid, on_data=on_data)
 
 
+def recording_prefix(mode: str, game: str | None = None) -> str:
+    if mode != "ingame":
+        return "discord"
+    stem = re.sub(r"[^A-Za-z0-9]+", "-", Path(game or "spiel").stem).strip("-")[:24] or "spiel"
+    return f"ingame_{stem}"
+
+
+def is_ingame_recording(name: str) -> bool:
+    return name.startswith("ingame_")
+
+
 class Recorder:
-    """Schreibt den Discord-Ton fortlaufend in eine WAV-Datei."""
+    """Schreibt den Ton von Discord bzw. dem Spiel fortlaufend in eine WAV-Datei."""
 
     def __init__(self, source_factory=_default_source_factory) -> None:
         self._factory = source_factory
@@ -87,6 +151,8 @@ class Recorder:
         self.frames = 0
         self.level = 0.0  # Spitzenpegel des letzten Blocks (nur Anzeige)
         self.error: str | None = None
+        self.mode = "discord"
+        self.target: str | None = None  # exe, die mitgeschnitten wird
 
     @property
     def running(self) -> bool:
@@ -95,7 +161,7 @@ class Recorder:
     def status(self) -> dict:
         return {"running": self.running, "file": self.path.name if self.path else None,
                 "seconds": round(self.frames / SAMPLE_RATE, 1), "level": round(self.level, 3),
-                "error": self.error}
+                "error": self.error, "mode": self.mode, "target": self.target}
 
     def _on_data(self, pcm: bytes, frames: int | None = None) -> None:
         data = np.frombuffer(pcm, dtype=np.float32)
@@ -109,14 +175,22 @@ class Recorder:
             self.frames += len(data)
             self.level = float(np.max(np.abs(data)))
 
-    def start(self, pid: int | None = None) -> dict:
+    def start(self, pid: int | None = None, mode: str = "discord", game: str | None = None) -> dict:
         if self.running:
             return self.status()
-        pid = pid or find_discord_root_pid()
-        if pid is None:
-            raise CaptureError("Discord läuft nicht. Bitte Discord starten und einem Sprachkanal beitreten.")
+        if mode == "ingame":
+            if not game:
+                raise CaptureError("Bitte zuerst das Spiel auswählen (Prozess, der den Voicechat abspielt).")
+            pid = pid or find_root_pid(game)
+            if pid is None:
+                raise CaptureError(f"{game} läuft nicht. Bitte das Spiel starten und dem Voicechat beitreten.")
+        else:
+            pid = pid or find_discord_root_pid()
+            if pid is None:
+                raise CaptureError("Discord läuft nicht. Bitte Discord starten und einem Sprachkanal beitreten.")
+        self.mode, self.target = ("ingame", game) if mode == "ingame" else ("discord", "Discord")
         paths.RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
-        self.path = paths.RECORDINGS_DIR / f"discord_{datetime.now():%Y-%m-%d_%H-%M-%S}.wav"
+        self.path = paths.RECORDINGS_DIR / f"{recording_prefix(mode, game)}_{datetime.now():%Y-%m-%d_%H-%M-%S}.wav"
         self._file = sf.SoundFile(str(self.path), "w", SAMPLE_RATE, CHANNELS, subtype="FLOAT")
         self.frames, self.level, self.error = 0, 0.0, None
         self.started = time.time()

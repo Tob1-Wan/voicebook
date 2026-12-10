@@ -11,10 +11,37 @@ Privates, lokales Voice-Cloning-Tool. **Nicht zur Veröffentlichung gedacht.**
 4. **Soundboard** – globale Tastenkombis (z. B. Strg+Shift+1), Clip + Headset-Mikro gemischt auf VB-CABLE,
    in Discord „CABLE Output“ als Mikro wählen. Optional selbst mithören, Stopp-Kombi.
 
+## Ingame-Modus (Schalter oben rechts: Discord | 🎮 Ingame)
+
+Statt Discord wird der Ton eines **Spiels** mitgeschnitten, das Soundboard spielt in den **Ingame-Voicechat**.
+
+1. Unter **Aufnahme** das Spiel wählen (Liste zeigt Programme, die gerade Ton ausgeben, oder exe-Namen eintippen, z. B. `cs2.exe`).
+   Aufgenommen wird nur dieser Prozess: Spielgeräusche + Voicechat, kein Discord, kein eigenes Mikro.
+2. **Auswerten** entfernt zuerst die Spielgeräusche per KI (Demucs, lokal auf der GPU, etwa 1/10 der Aufnahmelänge),
+   dann werden die übrigen Stimmen wie gewohnt getrennt und geclippt. „▶ Stimmen“ an der Aufnahme spielt die Stimmen-Spur ab.
+3. **Klang angleichen:** Sätze von Ingame-Stimmen werden nach dem Vertonen an den Referenz-Clip angeglichen
+   (Klangfarbe, Bandbreite, Lautstärke, Grundrauschen), klingen also nach demselben Billig-Headset. Unter **Ausgabe**
+   einstellbar: automatisch / immer / zusätzlich „Billig-Headset“ / aus.
+4. Im Spiel als **Mikrofon „CABLE Output“** wählen. Optional unter **Ausgabe** ein eigenes „Ingame-Kabel“
+   (z. B. zweites VB-CABLE), damit ein gleichzeitig laufendes Discord die Clips nicht hört.
+
+**Grenzen (ehrlich):**
+- Spiele ohne Mikrofon-Auswahl nehmen das Windows-Standard-Aufnahmegerät: „CABLE Output“ dort als Standard
+  (und Standard-Kommunikationsgerät) setzen. Voicebook leitet dein Headset-Mikro weiter, du bist also weiter hörbar.
+- **Push-to-Talk:** Clips gehen nur raus, solange die Sprechtaste gedrückt ist (oder Sprachaktivierung/offenes Mikro im Spiel).
+- Die Rauschunterdrückung mancher Spiele kann Clips abschneiden oder dumpf machen.
+- Spielt der Voicechat in einem eigenen Prozess (z. B. Overlay/Launcher statt Spiel), diesen Prozess wählen und
+  „Spielgeräusche entfernen“ ggf. ausschalten.
+- Die Trennung ist gut, aber nicht perfekt: NPC-Stimmen/Ansagen bleiben drin (werden eigene Sprecher, löschen),
+  bei lauten Effekten mitten im Satz bleiben leise Reste. Solche Clips lieber löschen.
+- Mitschnitt läuft über Windows-Prozess-Loopback, Tastenkombis über RegisterHotKey: Voicebook greift nicht ins Spiel ein.
+  Ob ein Spiel oder sein Anti-Cheat virtuelle Mikrofone erlaubt, liegt beim Spiel.
+
 ## Grundregel Audio: keine Bearbeitung
 
 Die Stimmen sollen nach dem Klonen genauso klingen wie im Discord, auch mit schlechtem Mikro.
-Darum gibt es **kein Denoise, keine Normalisierung, keinen EQ/Kompressor und kein unnötiges Resampling**.
+Darum gibt es **kein Denoise, keine Normalisierung, keinen EQ/Kompressor und kein unnötiges Resampling**
+(Ausnahmen nur im Ingame-Modus: Spielgeräusche entfernen und Klang an die Vorlage angleichen).
 Details: [`voicebook/audio/policy.py`](voicebook/audio/policy.py).
 
 ## GPU nur bei Bedarf (zockt sich gut nebenbei)

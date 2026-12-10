@@ -6,3 +6,4 @@ proc-tap>=1.1            # Mitschnitt nur vom Discord-Prozess (WASAPI Process Lo
 silero-vad>=5.1          # Sprache/Stille erkennen
 scikit-learn>=1.4        # Stimmen clustern (Sprecherzahl automatisch)
 kaldi-native-fbank>=1.20  # Merkmale für WeSpeaker (Sprechertrennung)
+demucs>=4.1              # Ingame: Spielgeräusche entfernen, nur Stimmen behalten (lädt Modell nach data/models/torch)

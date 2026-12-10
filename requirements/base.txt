@@ -7,4 +7,5 @@ scipy>=1.11
 soundfile>=0.12
 sounddevice>=0.5
 psutil>=5.9
+pycaw>=20240316; sys_platform == "win32"   # Ingame: Programme mit Ton auflisten (Spiel-Auswahl)
 opentelemetry-api<1.46   # 1.46 ist mit FastAPIs eingebauter Telemetrie inkompatibel (500er bei jeder Anfrage)

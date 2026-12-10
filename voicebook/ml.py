@@ -157,14 +157,32 @@ def classify_emotion(audio16k: np.ndarray) -> tuple[str, float]:
     return detector.classify(audio16k, 16000)
 
 
+def separate_voices(src, dst) -> str:
+    """Ingame: Spielgeräusche entfernen (Demucs), nur die Stimmen nach dst schreiben."""
+    from .audio.separate import separate_file  # noqa: PLC0415
+
+    with _lock:
+        out = separate_file(src, dst)
+    from .audio import separate  # noqa: PLC0415
+
+    separate.unload()  # Grafikspeicher für Whisper/emotion2vec frei machen
+    if cuda():
+        import torch  # noqa: PLC0415
+
+        torch.cuda.empty_cache()
+    return out
+
+
 def release_analysis_models() -> None:
-    """Whisper/emotion2vec entladen, Qwen bleibt (wird fürs Vertonen gebraucht)."""
+    """Whisper/emotion2vec/Demucs entladen, Qwen bleibt (wird fürs Vertonen gebraucht)."""
     global _asr, _asr_id
+    from .audio import separate  # noqa: PLC0415
     from .emotions import detector  # noqa: PLC0415
 
     with _lock:
         _asr, _asr_id = None, None
         detector.unload()
+        separate.unload()
     gc.collect()
     if cuda():
         import torch  # noqa: PLC0415

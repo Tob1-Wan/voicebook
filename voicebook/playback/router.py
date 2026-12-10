@@ -1,6 +1,8 @@
-"""Ausgabe in Discord: Headset-Mikro + Clips -> virtuelles Kabel (VB-CABLE).
+"""Ausgabe in Discord bzw. den Ingame-Voicechat: Headset-Mikro + Clips -> virtuelles Kabel (VB-CABLE).
 
-In Discord stellst du als Eingabegerät "CABLE Output (VB-Audio Virtual Cable)" ein.
+In Discord bzw. in den Audio-Einstellungen des Spiels stellst du als Eingabegerät
+"CABLE Output (VB-Audio Virtual Cable)" ein. Im Ingame-Modus kann ein eigenes
+Kabel gewählt werden (z. B. ein zweites VB-CABLE), damit Discord die Clips nicht hört.
 Voicebook leitet dein Mikro dorthin weiter und mischt Clips dazu, wenn du eine
 Tastenkombi drückst. Optional hörst du die Clips selbst auf dem Kopfhörer mit.
 """
@@ -64,6 +66,13 @@ def _find(name: str | None, kind: str) -> int | None:
     return hits[0][0] if hits else None
 
 
+def output_name(cfg: dict) -> str | None:
+    """Kabel für den aktuellen Modus (None = automatisch erkanntes VB-CABLE)."""
+    if cfg.get("mode") == "ingame" and cfg.get("ingame_output_device"):
+        return cfg["ingame_output_device"]
+    return cfg.get("output_device")
+
+
 def _extra(sd, idx: int | None):
     if idx is None:
         return None
@@ -98,7 +107,7 @@ class AudioRouter:
                 return self.status()
             sd = _sd()
             cfg = settings.load()
-            out_name = cfg["output_device"] or list_devices()["cable"]
+            out_name = output_name(cfg) or list_devices()["cable"]
             if not out_name:
                 self.error = "Kein virtuelles Kabel gefunden. Bitte VB-CABLE installieren (vb-audio.com/Cable)."
                 raise RuntimeError(self.error)

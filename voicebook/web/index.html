@@ -17,19 +17,34 @@
       <button data-tab="audio">Ausgabe</button>
       <button data-tab="system">System</button>
     </nav>
+    <div id="mode-switch" class="switch" title="Discord: Stimmen aus Discord, Soundboard in Discord. Ingame: Stimmen aus dem Spiel (Spielgeräusche werden entfernt), Soundboard in den Ingame-Voicechat.">
+      <button data-mode="discord">Discord</button><button data-mode="ingame">🎮 Ingame</button>
+    </div>
     <span id="ki-pill" class="pill" title="KI-Prozess: belegt die GPU nur beim Auswerten/Vertonen">KI aus</span>
     <span id="router-pill" class="pill">Ausgabe aus</span>
   </header>
 
   <main>
     <section id="tab-capture" class="tab active">
+      <div id="game-bar" class="bar ingame-only">
+        <select id="game-apps" title="Programme, die gerade Ton ausgeben"></select>
+        <input id="game-exe" placeholder="oder exe-Name, z. B. cs2.exe" list="game-list">
+        <datalist id="game-list"></datalist>
+        <button id="btn-apps" class="ghost" title="Liste neu laden">↻</button>
+        <label class="check" title="Entfernt Schüsse, Schritte, Musik usw. per KI (Demucs), bevor die Stimmen getrennt werden. Aus: nur sinnvoll, wenn das gewählte Programm nur den Voicechat abspielt.">
+          <input type="checkbox" id="game-separate"> Spielgeräusche entfernen</label>
+      </div>
       <div class="bar">
         <button id="btn-rec">Discord-Mitschnitt starten</button>
         <span id="rec-info" class="hint"></span>
         <div class="meter"><div id="rec-level"></div></div>
       </div>
-      <p class="hint">Es wird nur der Ton von Discord aufgenommen, keine Spiele, kein Mikro. Die Aufnahme braucht keine
+      <p class="hint discord-only">Es wird nur der Ton von Discord aufgenommen, keine Spiele, kein Mikro. Die Aufnahme braucht keine
         GPU. Die KI startet erst, wenn du auf „Auswerten“ klickst, und gibt die GPU danach von selbst wieder frei.</p>
+      <p class="hint ingame-only">Es wird nur der Ton des gewählten Spiels aufgenommen (Spielgeräusche + Voicechat), kein Mikro,
+        kein Discord. Beim Auswerten entfernt die KI zuerst die Spielgeräusche, dann werden die übrigen Stimmen wie gewohnt
+        getrennt. Stimmen von NPCs/Ansagen landen auch dabei, die einfach löschen. Unter „▶ Stimmen“ hörst du, was nach dem
+        Entfernen übrig blieb.</p>
       <h3>Laufende Aufgaben</h3>
       <ul id="job-list" class="list"></ul>
       <h3>Aufnahmen</h3>
@@ -76,7 +91,7 @@
         <button id="btn-stopclips" class="ghost">Alle Clips stoppen</button>
         <span id="router-info" class="hint"></span>
       </div>
-      <div class="card">
+      <div class="card discord-only">
         <p><b>So kommt es in Discord an:</b> VB-CABLE installieren
           (<a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener">vb-audio.com/Cable</a>, einmalig, danach neu starten).
           In Discord unter Sprache &amp; Video als <b>Eingabegerät „CABLE Output“</b> wählen. Voicebook schickt dein
@@ -84,11 +99,29 @@
         <p class="hint">Tipp: Discords Rauschunterdrückung (Krisp) filtert auch die Clips. Für den Original-Klang
           dort ausschalten. Betrifft dann aber auch dein eigenes Mikro.</p>
       </div>
+      <div class="card ingame-only">
+        <p><b>🎮 So kommt es im Ingame-Voicechat an:</b> In den Audio-/Voicechat-Einstellungen des Spiels als
+          <b>Mikrofon „CABLE Output“</b> wählen. Lässt das Spiel keine Auswahl zu, nimmt es das Windows-Standardgerät:
+          Windows-Einstellungen → System → Sound → Eingabe → „CABLE Output“ als Standard (auch als Standard-Kommunikationsgerät).</p>
+        <p class="hint">Push-to-Talk: Clips gehen nur raus, solange deine Sprechtaste im Spiel gedrückt ist. Entweder Taste
+          beim Abspielen halten oder im Spiel auf Sprachaktivierung/offenes Mikro stellen. Die Rauschunterdrückung des Spiels
+          kann Clips abschneiden, dann dort ausschalten. Läuft Discord gleichzeitig mit „CABLE Output“, hört Discord die
+          Clips mit; wer das nicht will, installiert ein zweites Kabel (z. B. VB-CABLE A+B) und wählt es unten als Ingame-Kabel.</p>
+      </div>
       <form id="audio-form" class="grid">
         <label>Headset-Mikro <select name="mic_device"></select>
           <small class="help">Dein echtes Mikro. Voicebook leitet es unverändert an Discord weiter.</small></label>
         <label>Virtuelles Kabel <select name="output_device"></select>
           <small class="help">Virtuelles Kabel. In Discord als Eingabe „CABLE Output“ wählen.</small></label>
+        <label>Ingame-Kabel <select name="ingame_output_device"></select>
+          <small class="help">Nur im Ingame-Modus. Standard: dasselbe Kabel wie für Discord. Ein eigenes Kabel, wenn Discord die Clips nicht hören soll.</small></label>
+        <label>Klang angleichen <select name="voice_fx">
+          <option value="auto">automatisch (nur Ingame-Stimmen)</option><option value="match">immer an Vorlage angleichen</option>
+          <option value="headset">Vorlage + Billig-Headset</option><option value="off">aus</option></select>
+          <small class="help">Nach dem Vertonen wird der Satz an den Clip angeglichen, aus dem die Stimme geklont wurde: Klangfarbe, Bandbreite, Lautstärke und Grundrauschen, also dieselbe Headset-Qualität. „Billig-Headset“ macht es zusätzlich dumpf, komprimiert und leicht übersteuert. Gilt für neu vertonte Sätze.</small></label>
+        <label>Spielgeräusche-Entfernung <select name="separation_model">
+          <option value="htdemucs">Demucs (schnell)</option><option value="htdemucs_ft">Demucs fein (ca. 4× langsamer, etwas sauberer)</option></select>
+          <small class="help">KI-Modell, das im Ingame-Modus Spielgeräusche von Stimmen trennt. Läuft beim Auswerten auf der GPU, lädt beim ersten Mal ca. 80–320 MB.</small></label>
         <label>Mithören auf <select name="monitor_device"></select>
           <small class="help">Optional: Hier hörst du die Clips selbst mit, z. B. dein Headset.</small></label>
         <label>Mikro-Lautstärke <input name="mic_gain" type="number" step="0.05" min="0" max="3">

@@ -30,7 +30,7 @@ REF_TEXT = "Okay. Yeah. I resent you. I love you. I respect you. But you know wh
 
 
 def check_imports() -> None:
-    for mod in ["torch", "torchaudio", "transformers", "qwen_tts", "proctap", "silero_vad", "sklearn",
+    for mod in ["torch", "torchaudio", "transformers", "qwen_tts", "proctap", "silero_vad", "demucs.apply", "demucs.pretrained", "voicebook.audio.separate", "voicebook.audio.degrade", "sklearn",
                 "sounddevice", "scipy", "soundfile", "fastapi", "voicebook.server", "voicebook.analysis.pipeline",
                 "voicebook.playback.router", "voicebook.playback.hotkeys_win"]:
         importlib.import_module(mod)
@@ -119,6 +119,32 @@ def run_models() -> None:
     assert clips, "keine Clips geschnitten"
     print("Beispiel-Clip:", {k: clips[0][k] for k in ("start", "end", "text", "emotion_auto", "quality")}, flush=True)
     assert any(c["text"] for c in clips), "Whisper hat nichts erkannt"
+
+    # Ingame: dieselbe Aufnahme mit "Spielgeräuschen" (Schüsse = Rauschstöße, Musik = Akkord)
+    rng = np.random.default_rng(0)
+    t_ax = np.arange(len(mono)) / 48000
+    game = 0.05 * (np.sin(2 * np.pi * 110 * t_ax) + np.sin(2 * np.pi * 165 * t_ax))
+    for s in np.arange(0.5, len(mono) / 48000 - 0.3, 1.3):
+        a = int(s * 48000)
+        game[a:a + 4800] += 0.4 * rng.standard_normal(len(game[a:a + 4800])) * np.exp(-np.arange(len(game[a:a + 4800])) / 800)
+    noisy = (mono + game).astype(np.float32)
+    rec2 = paths.RECORDINGS_DIR / "ingame_smoke_2026-01-01_00-00-00.wav"
+    sf.write(str(rec2), np.stack([noisy, noisy], axis=1), 48000, subtype="FLOAT")
+    t = time.time()
+    res = analyze_recording(rec2, store, lambda p, m: print(f"  {p:4.0%} {m}", flush=True), backend=RemoteBackend(w))
+    print("Ingame-Auswertung:", res, f"{time.time() - t:.0f}s", flush=True)
+    sep, _ = sf.read(str(paths.separated_path(rec2.name)), dtype="float32", always_2d=True)
+    game_left = float(np.mean((sep[:, 0] - mono[:len(sep)]) ** 2))
+    print(f"Spielgeräusche: vorher {float(np.mean(game ** 2)):.5f}, nach Trennung Rest {game_left:.5f}", flush=True)
+    assert game_left < float(np.mean(game ** 2)), "Trennung hat nichts entfernt"
+    assert [c for v in store.list_voices() for c in v["clips"] if c.get("recording") == rec2.name], "keine Ingame-Clips"
+
+    from voicebook.server import apply_voice_fx
+
+    apply_voice_fx(out, rel, "headset")
+    fx, _ = sf.read(str(out), dtype="float32")
+    assert len(fx) == len(gen) and np.max(np.abs(fx)) > 0.01, "Klang-Angleichung kaputt"
+    print("Klang-Angleichung ok", flush=True)
     assert w.running
     w.shutdown()
     assert not w.running, "KI-Prozess läuft nach shutdown noch"

@@ -26,6 +26,14 @@ DEFAULTS: dict[str, Any] = {
     "monitor_gain": 0.6,
     "router_autostart": True,
     "stop_hotkey": None,  # Kombi, die alle laufenden Clips stoppt
+    # Modus: "discord" = Discord mitschneiden/zurückspielen, "ingame" = Spiel-Audio + Ingame-Voicechat
+    "mode": "discord",
+    "game_process": None,  # exe des Spiels (bzw. des Programms, das den Voicechat abspielt)
+    "separate_game_audio": True,  # Ingame: Spielgeräusche per Demucs entfernen, nur Stimmen behalten
+    "separation_model": "htdemucs",  # Demucs-Modell (htdemucs_ft: etwas besser, ca. 4x langsamer)
+    "ingame_output_device": None,  # None = gleiches Kabel wie für Discord
+    # Klang der Vertonung an die Vorlage angleichen: "auto" (bei Ingame-Stimmen), "off", "match", "headset"
+    "voice_fx": "auto",
 }
 
 
