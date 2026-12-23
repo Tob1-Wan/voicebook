@@ -236,6 +236,8 @@ def test_short_pauses_of_same_speaker_are_joined():
 
 
 def test_find_discord_root_pid(monkeypatch):
+    import sys
+
     import psutil
 
     from voicebook.audio import capture
@@ -253,7 +255,8 @@ def test_find_discord_root_pid(monkeypatch):
         def create_time(self):
             return self._t
 
-    procs = [P(10, "Discord.exe", 1, 5.0), P(11, "Discord.exe", 10, 6.0), P(12, "Discord.exe", 10, 7.0), P(20, "game.exe", 1, 1.0)]
+    exe = "Discord.exe" if sys.platform == "win32" else "Discord"
+    procs = [P(10, exe, 1, 5.0), P(11, exe, 10, 6.0), P(12, exe, 10, 7.0), P(20, "game.exe", 1, 1.0)]
     monkeypatch.setattr(psutil, "process_iter", lambda *a, **k: iter(procs))
     assert capture.find_discord_pids() == [10, 11, 12]
     assert capture.find_discord_root_pid() == 10

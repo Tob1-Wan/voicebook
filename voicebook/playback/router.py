@@ -4,13 +4,16 @@ In Discord bzw. in den Audio-Einstellungen des Spiels stellst du als Eingabeger�
 "CABLE Output (VB-Audio Virtual Cable)" ein. Im Ingame-Modus kann ein eigenes
 Kabel gewählt werden (z. B. ein zweites VB-CABLE), damit Discord die Clips nicht hört.
 Voicebook leitet dein Mikro dorthin weiter und mischt Clips dazu, wenn du eine
-Tastenkombi drückst. Optional hörst du die Clips selbst auf dem Kopfhörer mit.
+Tastenkombi drückst. Unter Linux legt Voicebook das Kabel selbst an ("Voicebook-Mikrofon",
+siehe linux/pulse.py). Optional hörst du die Clips selbst auf dem Kopfhörer mit.
 """
 
 from __future__ import annotations
 
 import logging
+import sys
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +25,8 @@ from .mixer import ClipPlayer, MicBuffer, mix
 log = logging.getLogger(__name__)
 RATE = 48000
 BLOCK = 480  # 10 ms
+LINUX = sys.platform.startswith("linux")
+MIC_PREBUFFER = RATE * 40 // 1000  # 40 ms
 CABLE_HINTS = ("cable input", "vb-audio virtual cable", "voicemeeter input")
 
 
@@ -37,6 +42,10 @@ def _hostapi_name(sd, dev: dict) -> str:
 
 def list_devices() -> dict:
     """Ein- und Ausgabegeräte (bevorzugt WASAPI, sonst MME), nach Namen."""
+    if LINUX:
+        from ..linux import pulse  # noqa: PLC0415
+
+        return pulse.list_devices()
     sd = _sd()
     devs = sd.query_devices()
     apis = [a["name"] for a in sd.query_hostapis()]
@@ -81,21 +90,91 @@ def _extra(sd, idx: int | None):
     return None
 
 
+def _open_sounddevice(cfg: dict, on_mic, on_cable, on_monitor) -> tuple[list, dict]:
+    """Windows: Streams über PortAudio/WASAPI öffnen und starten."""
+    sd = _sd()
+    out_name = output_name(cfg) or list_devices()["cable"]
+    if not out_name:
+        raise RuntimeError("Kein virtuelles Kabel gefunden. Bitte VB-CABLE installieren (vb-audio.com/Cable).")
+    out_idx = _find(out_name, "output")
+    if out_idx is None:
+        raise RuntimeError(f"Ausgabegerät '{out_name}' nicht gefunden")
+    mic_idx = _find(cfg["mic_device"], "input") if cfg["mic_device"] else sd.default.device[0]
+    mon_idx = _find(cfg["monitor_device"], "output") if cfg["monitor_device"] else None
+    has_mic = mic_idx is not None and mic_idx >= 0
+    streams: list = []
+    try:
+        if has_mic:
+            streams.append(sd.InputStream(device=mic_idx, samplerate=RATE, channels=1, dtype="float32",
+                                          blocksize=BLOCK, latency="low", callback=on_mic,
+                                          extra_settings=_extra(sd, mic_idx)))
+        for idx, callback in ((out_idx, on_cable), (mon_idx, on_monitor)):
+            if idx is not None:
+                streams.append(sd.OutputStream(device=idx, samplerate=RATE, channels=2, dtype="float32",
+                                               blocksize=BLOCK, latency="low", callback=callback,
+                                               extra_settings=_extra(sd, idx)))
+        for s in streams:
+            s.start()
+    except Exception as e:
+        _close_all(streams)
+        raise RuntimeError(f"Audio konnte nicht starten: {e}") from e
+    return streams, {"mic": sd.query_devices(mic_idx)["name"] if has_mic else None,
+                     "output": sd.query_devices(out_idx)["name"],
+                     "monitor": sd.query_devices(mon_idx)["name"] if mon_idx is not None else None}
+
+
+def _open_pulse(cfg: dict, on_mic, on_cable, on_monitor) -> tuple[list, dict]:
+    """Linux: Streams über PipeWire/PulseAudio. Unbekannte Gerätenamen (z. B. aus einem data-Ordner
+    vom Windows-PC) fallen auf Standard-Mikro bzw. das eigene Kabel zurück."""
+    from ..linux import pulse  # noqa: PLC0415
+
+    pulse.ensure_cable()
+    out = pulse.find_device(output_name(cfg), "output") or (pulse.CABLE_LABEL, pulse.CABLE_SINK)
+    mic = pulse.find_device(cfg["mic_device"], "input") or pulse.default_input()
+    mon = pulse.find_device(cfg["monitor_device"], "output")
+    streams: list = []
+    try:
+        if mic:
+            streams.append(pulse.InputStream(on_mic, channels=1, device=mic[1]))
+        streams.append(pulse.OutputStream(on_cable, out[1]))
+        if mon:
+            streams.append(pulse.OutputStream(on_monitor, mon[1]))
+        for s in streams:
+            s.start()
+    except Exception as e:
+        _close_all(streams)
+        raise RuntimeError(f"Audio konnte nicht starten: {e}") from e
+    return streams, {"mic": mic[0] if mic else None, "output": out[0], "monitor": mon[0] if mon else None}
+
+
+def _close_all(streams: list) -> None:
+    for s in streams:
+        try:
+            s.stop()
+            s.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class AudioRouter:
     def __init__(self) -> None:
         self.cable = ClipPlayer(2)
         self.monitor = ClipPlayer(2)
-        self.mic = MicBuffer()
+        # Linux liefert das Mikro in größeren, ungleichmäßigen Blöcken als WASAPI
+        self.mic = MicBuffer(prebuffer=MIC_PREBUFFER if LINUX else 0)
         self._streams: list = []
         self._lock = threading.Lock()
         self.error: str | None = None
         self.devices: dict = {}
         self._cache: dict[str, tuple[float, np.ndarray]] = {}
         self._monitor_on = False
+        self._wanted = False  # soll laufen (für _watch)
+        self._watchdog: threading.Thread | None = None
 
     @property
     def running(self) -> bool:
-        return bool(self._streams)
+        # Unter Linux kann ein Stream wegfallen (Audiodienst neu gestartet), siehe _watch
+        return bool(self._streams) and all(getattr(s, "alive", True) for s in self._streams)
 
     def status(self) -> dict:
         return {"running": self.running, "error": self.error, "devices": self.devices,
@@ -105,18 +184,9 @@ class AudioRouter:
         with self._lock:
             if self.running:
                 return self.status()
-            sd = _sd()
+            _close_all(self._streams)
+            self._streams = []
             cfg = settings.load()
-            out_name = output_name(cfg) or list_devices()["cable"]
-            if not out_name:
-                self.error = "Kein virtuelles Kabel gefunden. Bitte VB-CABLE installieren (vb-audio.com/Cable)."
-                raise RuntimeError(self.error)
-            out_idx = _find(out_name, "output")
-            if out_idx is None:
-                self.error = f"Ausgabegerät '{out_name}' nicht gefunden"
-                raise RuntimeError(self.error)
-            mic_idx = _find(cfg["mic_device"], "input") if cfg["mic_device"] else sd.default.device[0]
-            mon_idx = _find(cfg["monitor_device"], "output") if cfg["monitor_device"] else None
             mic_gain, clip_gain, mon_gain = float(cfg["mic_gain"]), float(cfg["clip_gain"]), float(cfg["monitor_gain"])
 
             def on_mic(indata, frames, t, status):  # noqa: ARG001
@@ -129,44 +199,34 @@ class AudioRouter:
                 outdata[:] = np.clip(self.monitor.render(frames) * mon_gain, -1, 1)
 
             try:
-                streams = []
-                if mic_idx is not None and mic_idx >= 0:
-                    streams.append(sd.InputStream(device=mic_idx, samplerate=RATE, channels=1, dtype="float32",
-                                                  blocksize=BLOCK, latency="low", callback=on_mic,
-                                                  extra_settings=_extra(sd, mic_idx)))
-                streams.append(sd.OutputStream(device=out_idx, samplerate=RATE, channels=2, dtype="float32",
-                                               blocksize=BLOCK, latency="low", callback=on_cable,
-                                               extra_settings=_extra(sd, out_idx)))
-                if mon_idx is not None:
-                    streams.append(sd.OutputStream(device=mon_idx, samplerate=RATE, channels=2, dtype="float32",
-                                                   blocksize=BLOCK, latency="low", callback=on_monitor,
-                                                   extra_settings=_extra(sd, mon_idx)))
-                for s in streams:
-                    s.start()
+                self._streams, self.devices = (_open_pulse if LINUX else _open_sounddevice)(
+                    cfg, on_mic, on_cable, on_monitor)
             except Exception as e:
-                for s in locals().get("streams", []):
-                    try:
-                        s.close()
-                    except Exception:  # noqa: BLE001
-                        pass
-                self.error = f"Audio konnte nicht starten: {e}"
-                raise RuntimeError(self.error) from e
-            self._streams = streams
-            self._monitor_on = mon_idx is not None
+                self.error = str(e)
+                raise
+            self._monitor_on = self.devices["monitor"] is not None
             self.error = None
-            self.devices = {"mic": sd.query_devices(mic_idx)["name"] if mic_idx is not None and mic_idx >= 0 else None,
-                            "output": sd.query_devices(out_idx)["name"],
-                            "monitor": sd.query_devices(mon_idx)["name"] if mon_idx is not None else None}
+            self._wanted = True
+            if LINUX and self._watchdog is None:
+                self._watchdog = threading.Thread(target=self._watch, daemon=True, name="audio-watchdog")
+                self._watchdog.start()
             return self.status()
+
+    def _watch(self) -> None:
+        """Linux: Audiodienst neu gestartet? Dann Kabel und Mikro von selbst wieder verbinden."""
+        while True:
+            time.sleep(2)
+            if self._wanted and not self.running:
+                try:
+                    self.start()
+                    log.info("Audio-Ausgabe neu verbunden")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Audio-Ausgabe unterbrochen: %s", e)
 
     def stop(self) -> None:
         with self._lock:
-            for s in self._streams:
-                try:
-                    s.stop()
-                    s.close()
-                except Exception:  # noqa: BLE001
-                    pass
+            self._wanted = False
+            _close_all(self._streams)
             self._streams = []
             self._monitor_on = False
 

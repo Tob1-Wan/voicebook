@@ -4,7 +4,7 @@
 Nutzt ProcTap (WASAPI `ActivateAudioInterfaceAsync` mit
 PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, ab Windows 10 2004). Ziel ist
 der Hauptprozess (Discord bzw. Spiel), damit alle Unterprozesse (die den Ton
-ausgeben) mit erfasst werden. Im Ingame-Modus landen Spielgeräusche UND
+ausgeben) mit erfasst werden. Unter Linux übernimmt das `linux/pulse.py` (PipeWire/PulseAudio). Im Ingame-Modus landen Spielgeräusche UND
 Voicechat in der Aufnahme, die Trennung passiert erst beim Auswerten. Format: 48 kHz, Stereo, float32, wird 1:1 als WAV gespeichert.
 """
 
@@ -24,7 +24,11 @@ from .. import paths
 
 SAMPLE_RATE = 48000
 CHANNELS = 2
+LINUX = sys.platform.startswith("linux")
 DISCORD_NAMES = {"discord.exe", "discordptb.exe", "discordcanary.exe"}
+if LINUX:  # offizielle Clients (deb, Flatpak, Snap) und verbreitete Alternativen
+    DISCORD_NAMES = {"discord", "discordptb", "discordcanary", "vesktop", "vesktop.bin", "webcord", "legcord",
+                     "armcord", "equibop"}
 
 
 def _procs(names: set[str]) -> list:
@@ -34,11 +38,30 @@ def _procs(names: set[str]) -> list:
     out = []
     for p in psutil.process_iter():
         try:
-            if p.name().lower() in names:
+            name = p.name().lower()
+            if name in names or (LINUX and _linux_match(p, name, names)):
                 out.append(p)
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
     return out
+
+
+def _linux_match(p, name: str, names: set[str]) -> bool:
+    if len(name) == 15 and any(n[:15] == name for n in names):  # Linux kürzt Prozessnamen auf 15 Zeichen
+        return True
+    if name.startswith("electron") and names == DISCORD_NAMES:  # z. B. Vesktop unter Arch: "electron .../vesktop/app.asar"
+        return any(n in part.lower().split("/") for part in p.cmdline()[1:3] for n in names)
+    return False
+
+
+def _linux_streams(names: set[str]) -> list[dict]:
+    """Wiedergabe-Ströme mit diesem Programmnamen (falls der Prozess selbst nicht zu finden ist)."""
+    from ..linux import pulse  # noqa: PLC0415
+
+    try:
+        return pulse.match_streams(pulse.playback_streams(), set(), names)
+    except pulse.PulseError:
+        return []
 
 
 def _discord_procs() -> list:
@@ -50,7 +73,12 @@ def find_discord_pids() -> list[int]:
 
 
 def find_pids(exe: str) -> list[int]:
-    return [p.pid for p in _procs({exe})]
+    pids = [p.pid for p in _procs({exe})]
+    if not pids and LINUX:
+        from ..linux import pulse  # noqa: PLC0415
+
+        pids = [pulse.stream_pid(s["props"]) or 0 for s in _linux_streams({exe})]
+    return pids
 
 
 def find_discord_root_pid() -> int | None:
@@ -71,7 +99,9 @@ _NOT_GAMES = {"audiodg.exe", "svchost.exe", "explorer.exe", "system", "idle", "p
 
 def list_audio_apps() -> list[dict]:
     """Programme, die gerade eine Audio-Sitzung haben (Spiel, Browser, Discord ...), für die Auswahl
-    im Ingame-Modus. Ohne pycaw (oder nicht unter Windows) leer, dann tippt man den exe-Namen ein."""
+    im Ingame-Modus. Leer, wenn die Abfrage nicht geht, dann tippt man den Programmnamen ein."""
+    if LINUX:
+        return _list_audio_apps_linux()
     try:
         from pycaw.pycaw import AudioUtilities  # noqa: PLC0415
     except Exception:  # noqa: BLE001
@@ -95,6 +125,22 @@ def list_audio_apps() -> list[dict]:
     return sorted(out.values(), key=lambda a: (a["discord"], a["exe"].lower()))
 
 
+def _list_audio_apps_linux() -> list[dict]:
+    from ..linux import pulse  # noqa: PLC0415
+
+    out: dict[str, dict] = {}
+    try:
+        streams = pulse.playback_streams()
+    except pulse.PulseError:
+        return []
+    for s in streams:
+        name = pulse.stream_label(s["props"])
+        if name and name.lower() not in pulse.OWN_BINARIES:
+            out.setdefault(name.lower(), {"exe": name, "pid": pulse.stream_pid(s["props"]),
+                                          "discord": name.lower() in DISCORD_NAMES})
+    return sorted(out.values(), key=lambda a: (a["discord"], a["exe"].lower()))
+
+
 def _root_pid(procs: list) -> int | None:
     import psutil
 
@@ -112,14 +158,29 @@ def _root_pid(procs: list) -> int | None:
 
 
 def is_supported() -> bool:
-    return sys.platform == "win32"
+    return problem() is None
+
+
+def problem() -> str | None:
+    """Warum der Mitschnitt auf diesem PC nicht geht (None = geht)."""
+    if sys.platform == "win32":
+        return None
+    if LINUX:
+        from ..linux import pulse  # noqa: PLC0415
+
+        return pulse.problem()
+    return "Mitschnitt geht nur unter Windows und Linux"
 
 
 class CaptureError(RuntimeError):
     pass
 
 
-def _default_source_factory(pid: int, on_data):
+def _default_source_factory(pid: int, on_data, names: set[str] | None = None):
+    if LINUX:
+        from ..linux import pulse  # noqa: PLC0415
+
+        return pulse.AppCapture(pid, on_data, names)
     import proctap  # noqa: PLC0415
 
     # Die Klasse heißt im Paket ProcessAudioCapture (ältere Doku nennt sie ProcTap)
@@ -141,8 +202,9 @@ def is_ingame_recording(name: str) -> bool:
 class Recorder:
     """Schreibt den Ton von Discord bzw. dem Spiel fortlaufend in eine WAV-Datei."""
 
-    def __init__(self, source_factory=_default_source_factory) -> None:
-        self._factory = source_factory
+    def __init__(self, source_factory=None) -> None:
+        self._factory = source_factory or (lambda pid, cb: _default_source_factory(pid, cb, self._names))
+        self._names: set[str] = set()  # Programmnamen des Ziels (Linux: Ströme aus Flatpak/Wine finden)
         self._lock = threading.Lock()
         self._source = None
         self._file: sf.SoundFile | None = None
@@ -181,10 +243,14 @@ class Recorder:
         if mode == "ingame":
             if not game:
                 raise CaptureError("Bitte zuerst das Spiel auswählen (Prozess, der den Voicechat abspielt).")
+            self._names = {game}
             pid = pid or find_root_pid(game)
+            if pid is None and LINUX and _linux_streams(self._names):
+                pid = 0  # nur der Ton-Strom ist sichtbar, der reicht
             if pid is None:
                 raise CaptureError(f"{game} läuft nicht. Bitte das Spiel starten und dem Voicechat beitreten.")
         else:
+            self._names = DISCORD_NAMES
             pid = pid or find_discord_root_pid()
             if pid is None:
                 raise CaptureError("Discord läuft nicht. Bitte Discord starten und einem Sprachkanal beitreten.")

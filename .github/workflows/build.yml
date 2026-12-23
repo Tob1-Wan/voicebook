@@ -17,8 +17,29 @@ on:
         default: false
 
 jobs:
+  test-linux:
+    # Mit echtem PulseAudio und X-Server: Mitschnitt, virtuelles Mikro und Tastenkombis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: PulseAudio und X-Server
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pulseaudio pulseaudio-utils xvfb
+      - name: Skripte prüfen
+        run: shellcheck -S warning *.sh scripts/*.sh
+      - name: Tests (ohne GPU/KI-Pakete)
+        run: |
+          pulseaudio -n --exit-idle-time=-1 --daemonize=yes -L module-native-protocol-unix
+          pactl info
+          xvfb-run -a uv run --no-project --python 3.12 --with-requirements requirements/base.txt --with-requirements requirements/dev.txt pytest -q -rs
+
   test-and-zip:
+    needs: test-linux   # der Release soll nur entstehen, wenn beide Systeme laufen
     runs-on: windows-latest
+    permissions:
+      contents: write   # Release anlegen
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -35,6 +56,52 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.zip
+
+  installer-linux:
+    # Führt den echten Linux-Installer aus der fertigen ZIP aus (CPU-PyTorch).
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: test-and-zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Voicebook-portable
+      - name: Installieren.sh
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pulseaudio pulseaudio-utils
+          pulseaudio -n --exit-idle-time=-1 --daemonize=yes -L module-native-protocol-unix
+          ls -d ~/.cache/* > "$RUNNER_TEMP/before.txt" 2>/dev/null || true
+          unzip -q Voicebook-*.zip
+          cd Voicebook
+          ./Installieren.sh --skip-models
+      - name: Smoke-Test (Importe)
+        run: cd Voicebook && runtime/python/bin/python3 scripts/smoke_test.py
+      - name: Smoke-Test mit echten Modellen
+        if: github.event_name == 'workflow_dispatch' && inputs.models
+        env:
+          VOICEBOOK_DATA: ${{ runner.temp }}/vbdata
+        run: cd Voicebook && runtime/python/bin/python3 scripts/smoke_test.py --models
+      - name: Starten.sh
+        run: |
+          cd Voicebook
+          ./Starten.sh > start.log 2>&1 &
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:7861/api/status > status.json && break; sleep 1; done
+          cat start.log status.json
+          python3 -c "import json; s = json.load(open('status.json')); assert s['platform'] == 'linux' and s['capture']['supported'] and s['router']['running'], s"
+          pactl list short sources | grep voicebook_mic
+      - name: Deinstallieren.sh
+        run: |
+          cd Voicebook
+          ./Deinstallieren.sh
+          sleep 2
+          if curl -fs http://127.0.0.1:7861/api/status; then echo "läuft noch"; exit 1; fi
+          if pactl list short sources | grep voicebook_mic; then echo "Kabel noch da"; exit 1; fi
+      - name: Nichts im Benutzerprofil gelandet
+        run: |
+          ls -d ~/.cache/* 2>/dev/null | grep -vxFf "$RUNNER_TEMP/before.txt" | grep -E "huggingface|modelscope|torch|uv" && exit 1
+          test ! -e ~/.local/share/uv/python
 
   installer:
     # Führt den echten One-Click-Installer aus (Runner hat keine NVIDIA-GPU -> CPU-PyTorch).

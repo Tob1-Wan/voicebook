@@ -4,7 +4,7 @@ Format: Modifier in fester Reihenfolge, dann genau eine Haupttaste, getrennt mit
     "Ctrl+Shift+F1", "Alt+Numpad3", "Ctrl+Alt+K", "F13"
 Die Namen der Haupttasten entsprechen `KeyboardEvent.code` im Browser
 ("KeyA" -> "A", "Digit1" -> "1"), damit die WebUI sie direkt aufnehmen kann.
-Die globale Registrierung (RegisterHotKey) kommt in Schritt 4 und nutzt `to_vk`.
+Die globale Registrierung machen playback/hotkeys_win.py (nutzt `to_vk`) und playback/hotkeys_linux.py.
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def normalize(combo: str) -> str:
     if mods == {"Shift"} and key not in _SOLO_OK:
         raise HotkeyError("Shift + Buchstabe/Zahl ist ein normales Großschreiben. Bitte Strg oder Alt dazunehmen.")
     if out in _RESERVED:
-        raise HotkeyError(f"{out} ist von Windows oder Programmen belegt")
+        raise HotkeyError(f"{out} ist vom System oder von Programmen belegt")
     return out
 
 

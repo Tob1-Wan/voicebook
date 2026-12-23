@@ -232,7 +232,7 @@ async function loadCapture() {
   const found = ingame ? (!s.game ? "kein Spiel gewählt" : s.game_pids.length ? `${s.game} gefunden` : `${s.game} läuft nicht`)
     : s.discord_pids.length ? "Discord gefunden" : "Discord läuft nicht";
   $("#rec-info").textContent = s.running ? `läuft · ${s.target || ""} · ${fmtTime(s.seconds)}`
-    : !s.supported ? "nur unter Windows" : found;
+    : !s.supported ? s.problem || "auf diesem System nicht möglich" : found;
   $("#rec-level").style.width = `${Math.min(100, s.level * 100)}%`;
 }
 $("#btn-rec").onclick = async () => {
@@ -382,7 +382,7 @@ async function loadAudio() {
     for (const d of list) s.append(el("option", { value: d, textContent: d }));
     s.value = cfg[name] || "";
   };
-  fill("mic_device", devs.inputs, "Windows-Standard");
+  fill("mic_device", devs.inputs, "System-Standard");
   fill("output_device", devs.outputs, devs.cable ? `automatisch (${devs.cable})` : "automatisch (kein Kabel gefunden!)");
   fill("monitor_device", devs.outputs, "nicht mithören");
   fill("ingame_output_device", devs.outputs, "wie Discord");
@@ -427,6 +427,8 @@ $("#ki-pill").onclick = async () => {
 async function loadRouter() {
   const st = await api("GET", "/api/status");
   showKi(st.ki);
+  document.body.classList.toggle("linux", st.platform === "linux");
+  $("#hotkey-note").textContent = st.hotkeys.note || "";
   const s = st.router;
   routerOn = s.running;
   const pill = $("#router-pill");

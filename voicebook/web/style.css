@@ -72,6 +72,7 @@ body.queue-open main { padding-bottom:16rem; }  /* Popup verdeckt nicht die letz
 .switch button { background:none; border:0; border-radius:0; color:var(--mut); padding:.3rem .9rem; font-size:.85rem; }
 .switch button.active { background:var(--acc); color:#fff; }
 body.mode-ingame .switch button.active { background:#e67e22; }
+body:not(.linux) .linux-only, body.linux .win-only { display:none; }
 body:not(.mode-ingame) .ingame-only { display:none; }
 body.mode-ingame .discord-only { display:none; }
 label.check { display:flex; align-items:center; gap:.4rem; color:var(--mut); white-space:nowrap; }
