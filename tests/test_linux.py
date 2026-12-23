@@ -180,7 +180,7 @@ def test_router_sends_mic_and_clip_to_virtual_mic(tmp_path, speakers):
         assert st["running"] and st["devices"]["output"] == pulse.CABLE_LABEL
         assert st["devices"]["mic"] == "Test-Headset" and st["devices"]["monitor"] == "Test-Kopfhörer"
         listener.start()
-        time.sleep(1.5)
+        time.sleep(3)  # die Puffer von PulseAudio pendeln sich erst ein
         got.clear()
         time.sleep(1)
         only_mic = np.concatenate(got)[:, 0]

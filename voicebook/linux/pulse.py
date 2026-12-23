@@ -312,7 +312,6 @@ class AppCapture:
     def __init__(self, pid: int, on_data: Callable[[bytes, int], None], names: set[str] | None = None) -> None:
         self.pid, self.on_data, self.names = pid, on_data, names or set()
         self._streams: dict[int, tuple[InputStream, MicBuffer]] = {}
-        self._primed: set[int] = set()
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -330,12 +329,11 @@ class AppCapture:
         with self._lock:
             gone = [i for i, (s, _) in self._streams.items() if i not in hits or not s.alive]
             old = [self._streams.pop(i)[0] for i in gone]
-            self._primed.difference_update(gone)
             new = [i for i in hits if i not in self._streams]
         for s in old:
             s.close()
         for i in new:
-            buf = MicBuffer(max_frames=RATE * 2)
+            buf = MicBuffer(max_frames=RATE * 2, prebuffer=self.PREBUFFER)
             s = InputStream(lambda data, *_a, b=buf: b.push(data), self.CHANNELS, monitor_stream=i, latency_ms=50)
             s.start()
             with self._lock:
@@ -352,13 +350,7 @@ class AppCapture:
     def _mix(self, frames: int) -> np.ndarray:
         out = np.zeros((frames, self.CHANNELS), dtype=np.float32)
         with self._lock:
-            for i, (_, buf) in self._streams.items():
-                if i not in self._primed:
-                    if buf.frames < self.PREBUFFER:
-                        continue
-                    self._primed.add(i)
-                if buf.frames < frames:  # leergelaufen (Programm pausiert): neu ansammeln
-                    self._primed.discard(i)
+            for _, buf in self._streams.values():
                 out += buf.pull(frames, self.CHANNELS)
         return out
 

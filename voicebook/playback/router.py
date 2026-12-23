@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 RATE = 48000
 BLOCK = 480  # 10 ms
 LINUX = sys.platform.startswith("linux")
+MIC_PREBUFFER = RATE * 40 // 1000  # 40 ms
 CABLE_HINTS = ("cable input", "vb-audio virtual cable", "voicemeeter input")
 
 
@@ -159,7 +160,8 @@ class AudioRouter:
     def __init__(self) -> None:
         self.cable = ClipPlayer(2)
         self.monitor = ClipPlayer(2)
-        self.mic = MicBuffer()
+        # Linux liefert das Mikro in größeren, ungleichmäßigen Blöcken als WASAPI
+        self.mic = MicBuffer(prebuffer=MIC_PREBUFFER if LINUX else 0)
         self._streams: list = []
         self._lock = threading.Lock()
         self.error: str | None = None

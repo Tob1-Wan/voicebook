@@ -61,17 +61,17 @@ class ClipPlayer:
 
 class MicBuffer:
     """Puffer zwischen Mikro-Eingang und Kabel-Ausgang (zwei Geräte, zwei Takte).
-    Läuft er über, werden die ältesten Samples verworfen; läuft er leer, Stille."""
+    Läuft er über, werden die ältesten Samples verworfen; läuft er leer, Stille.
+    Mit `prebuffer` wird erst (und nach jedem Leerlaufen erneut) so viel Vorrat gesammelt, das
+    überbrückt ungleichmäßig ankommende Blöcke ohne Aussetzer."""
 
-    def __init__(self, max_frames: int = 48000 // 5) -> None:
+    def __init__(self, max_frames: int = 48000 // 5, prebuffer: int = 0) -> None:
         self._buf: deque[np.ndarray] = deque()
         self._n = 0
         self.max_frames = max_frames
+        self.prebuffer = prebuffer
+        self._primed = prebuffer == 0
         self._lock = threading.Lock()
-
-    @property
-    def frames(self) -> int:
-        return self._n
 
     def push(self, data: np.ndarray) -> None:
         with self._lock:
@@ -84,6 +84,9 @@ class MicBuffer:
         out = np.zeros((frames, channels), dtype=np.float32)
         filled = 0
         with self._lock:
+            if not self._primed and self._n < self.prebuffer:
+                return out
+            self._primed = self.prebuffer == 0 or self._n >= frames
             while filled < frames and self._buf:
                 head = self._buf[0]
                 take = min(frames - filled, len(head))
