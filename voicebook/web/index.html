@@ -28,7 +28,7 @@
     <section id="tab-capture" class="tab active">
       <div id="game-bar" class="bar ingame-only">
         <select id="game-apps" title="Programme, die gerade Ton ausgeben"></select>
-        <input id="game-exe" placeholder="oder exe-Name, z. B. cs2.exe" list="game-list">
+        <input id="game-exe" placeholder="oder Programmname, z. B. cs2.exe / cs2" list="game-list">
         <datalist id="game-list"></datalist>
         <button id="btn-apps" class="ghost" title="Liste neu laden">↻</button>
         <label class="check" title="Entfernt Schüsse, Schritte, Musik usw. per KI (Demucs), bevor die Stimmen getrennt werden. Aus: nur sinnvoll, wenn das gewählte Programm nur den Voicechat abspielt.">
@@ -70,6 +70,7 @@
       <p class="hint">Tastenkombi: ins Feld klicken und Kombi drücken (z. B. Strg+Shift+1, Alt+Numpad3).
         Entf/Rücktaste löscht, Esc bricht ab. Die Emotion kommt aus einem passenden Clip der echten Stimme.
         Kombis funktionieren global, auch im Spiel, solange Voicebook läuft.</p>
+      <p class="hint" id="hotkey-note"></p>
       <ul id="phrase-list" class="list"></ul>
     </section>
 
@@ -92,7 +93,10 @@
         <span id="router-info" class="hint"></span>
       </div>
       <div class="card discord-only">
-        <p><b>So kommt es in Discord an:</b> VB-CABLE installieren
+        <p class="linux-only"><b>So kommt es in Discord an:</b> In Discord unter Sprache &amp; Video als
+          <b>Eingabegerät „Voicebook-Mikrofon“</b> wählen (legt Voicebook beim Start selbst an). Voicebook schickt dein
+          Headset-Mikro plus die Clips dorthin. Taucht es nicht auf, Discord einmal neu starten.</p>
+        <p class="win-only"><b>So kommt es in Discord an:</b> VB-CABLE installieren
           (<a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener">vb-audio.com/Cable</a>, einmalig, danach neu starten).
           In Discord unter Sprache &amp; Video als <b>Eingabegerät „CABLE Output“</b> wählen. Voicebook schickt dein
           Headset-Mikro plus die Clips dorthin.</p>
@@ -100,19 +104,22 @@
           dort ausschalten. Betrifft dann aber auch dein eigenes Mikro.</p>
       </div>
       <div class="card ingame-only">
-        <p><b>🎮 So kommt es im Ingame-Voicechat an:</b> In den Audio-/Voicechat-Einstellungen des Spiels als
+        <p class="linux-only"><b>🎮 So kommt es im Ingame-Voicechat an:</b> In den Audio-/Voicechat-Einstellungen des Spiels als
+          <b>Mikrofon „Voicebook-Mikrofon“</b> wählen. Lässt das Spiel keine Auswahl zu, „Voicebook-Mikrofon“ in den
+          Klang-Einstellungen des Systems als Standard-Eingabegerät setzen (oben „Headset-Mikro“ dann fest auswählen).</p>
+        <p class="win-only"><b>🎮 So kommt es im Ingame-Voicechat an:</b> In den Audio-/Voicechat-Einstellungen des Spiels als
           <b>Mikrofon „CABLE Output“</b> wählen. Lässt das Spiel keine Auswahl zu, nimmt es das Windows-Standardgerät:
           Windows-Einstellungen → System → Sound → Eingabe → „CABLE Output“ als Standard (auch als Standard-Kommunikationsgerät).</p>
         <p class="hint">Push-to-Talk: Clips gehen nur raus, solange deine Sprechtaste im Spiel gedrückt ist. Entweder Taste
           beim Abspielen halten oder im Spiel auf Sprachaktivierung/offenes Mikro stellen. Die Rauschunterdrückung des Spiels
-          kann Clips abschneiden, dann dort ausschalten. Läuft Discord gleichzeitig mit „CABLE Output“, hört Discord die
-          Clips mit; wer das nicht will, installiert ein zweites Kabel (z. B. VB-CABLE A+B) und wählt es unten als Ingame-Kabel.</p>
+          kann Clips abschneiden, dann dort ausschalten. <span class="win-only">Läuft Discord gleichzeitig mit „CABLE Output“, hört Discord die
+          Clips mit; wer das nicht will, installiert ein zweites Kabel (z. B. VB-CABLE A+B) und wählt es unten als Ingame-Kabel.</span></p>
       </div>
       <form id="audio-form" class="grid">
         <label>Headset-Mikro <select name="mic_device"></select>
           <small class="help">Dein echtes Mikro. Voicebook leitet es unverändert an Discord weiter.</small></label>
         <label>Virtuelles Kabel <select name="output_device"></select>
-          <small class="help">Virtuelles Kabel. In Discord als Eingabe „CABLE Output“ wählen.</small></label>
+          <small class="help">Virtuelles Kabel. In Discord als Eingabe <span class="win-only">„CABLE Output“</span><span class="linux-only">„Voicebook-Mikrofon“</span> wählen.</small></label>
         <label>Ingame-Kabel <select name="ingame_output_device"></select>
           <small class="help">Nur im Ingame-Modus. Standard: dasselbe Kabel wie für Discord. Ein eigenes Kabel, wenn Discord die Clips nicht hören soll.</small></label>
         <label>Klang angleichen <select name="voice_fx">
@@ -133,7 +140,7 @@
         <label>Stopp-Kombi <input name="stop_hotkey" class="hotkey" readonly placeholder="keine">
           <small class="help">Diese Kombi stoppt sofort alle laufenden Clips. Feld anklicken und Kombi drücken.</small></label>
         <label>Ausgabe beim Start <select name="router_autostart"><option value="true">an</option><option value="false">aus</option></select>
-          <small class="help">An: Mikro läuft beim Start von Voicebook direkt nach Discord. Aus: erst nach „Ausgabe starten“, bis dahin hört Discord dich über CABLE nicht.</small></label>
+          <small class="help">An: Mikro läuft beim Start von Voicebook direkt nach Discord. Aus: erst nach „Ausgabe starten“, bis dahin hört Discord dich über das virtuelle Kabel nicht.</small></label>
         <label>Nach Aufnahme auswerten <select name="auto_analyze"><option value="false">nein, nur auf Knopfdruck</option><option value="true">ja, sofort</option></select>
           <small class="help">Nein: Die KI startet nur, wenn du „Auswerten“ klickst (empfohlen beim Zocken). Ja: direkt nach jedem Mitschnitt, belegt dann kurz die GPU.</small></label>
         <label>GPU freigeben nach (Sekunden)

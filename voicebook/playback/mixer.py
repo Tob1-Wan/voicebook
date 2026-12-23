@@ -69,6 +69,10 @@ class MicBuffer:
         self.max_frames = max_frames
         self._lock = threading.Lock()
 
+    @property
+    def frames(self) -> int:
+        return self._n
+
     def push(self, data: np.ndarray) -> None:
         with self._lock:
             self._buf.append(np.asarray(data, dtype=np.float32).copy())

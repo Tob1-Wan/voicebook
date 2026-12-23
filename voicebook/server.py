@@ -120,7 +120,10 @@ def _default_router():
 
 
 def _default_hotkeys(cb):
-    from .playback.hotkeys_win import HotkeyListener  # noqa: PLC0415
+    if sys.platform.startswith("linux"):
+        from .playback.hotkeys_linux import HotkeyListener  # noqa: PLC0415
+    else:
+        from .playback.hotkeys_win import HotkeyListener  # noqa: PLC0415
 
     return HotkeyListener(cb)
 
@@ -182,7 +185,7 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
                 reload_hotkeys()
             except Exception as e:  # noqa: BLE001
                 log.warning("Tastenkombis nicht aktiv: %s", e)
-            if settings.load()["router_autostart"] and sys.platform == "win32":
+            if settings.load()["router_autostart"] and capture.is_supported():
                 try:
                     router().start()
                 except Exception as e:  # noqa: BLE001
@@ -215,6 +218,7 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
             "version": __version__,
             "python": sys.version.split()[0],
             "os": platform.platform(),
+            "platform": "linux" if sys.platform.startswith("linux") else "windows",
             "gpu": system.gpu_info(),
             "tts": {"model": engine.model_id},
             "ki": _worker_status(),
@@ -222,7 +226,8 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
             "capture": {"supported": capture.is_supported(), **rec.status()},
             "router": r.status() if r else {"running": False, "error": None},
             "hotkeys": {"registered": getattr(hk, "registered", {}),
-                        "supported": bool(hk and hk.supported())},
+                        "supported": bool(hk and hk.supported()),
+                        "note": getattr(hk, "note", None)},
             "data_dir": str(paths.DATA_DIR),
         }
 
@@ -299,7 +304,8 @@ def create_app(store: Store | None = None, recorder: capture.Recorder | None = N
     def capture_status():
         cfg = settings.load()
         game = cfg.get("game_process")
-        return {"supported": capture.is_supported(), "discord_pids": capture.find_discord_pids(),
+        return {"supported": capture.is_supported(), "problem": capture.problem(),
+                "discord_pids": capture.find_discord_pids(),
                 "game": game, "game_pids": capture.find_pids(game) if game else [],
                 **rec.status(), "mode": rec.mode if rec.running else cfg.get("mode", "discord")}
 

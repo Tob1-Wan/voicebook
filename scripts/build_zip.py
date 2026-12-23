@@ -1,4 +1,4 @@
-"""Baut dist/Voicebook-<version>.zip (ohne runtime/ und data/).
+"""Baut dist/Voicebook-<version>.zip (ohne runtime/ und data/). Eine ZIP für Windows und Linux.
 
     python scripts/build_zip.py
 """
@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -28,7 +29,14 @@ def main() -> None:
             data = (ROOT / f).read_bytes()
             if Path(f).suffix in CRLF:  # Windows-Skripte brauchen CRLF
                 data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-            z.writestr(f"Voicebook/{f}", data)
+            info = zipfile.ZipInfo(f"Voicebook/{f}", time.localtime()[:6])
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3  # Unix, damit die .sh auch aus einer unter Windows gebauten ZIP startbar sind
+            mode = 0o644
+            if Path(f).suffix == ".sh":
+                data, mode = data.replace(b"\r\n", b"\n"), 0o755
+            info.external_attr = (0o100000 | mode) << 16
+            z.writestr(info, data)
     print(out)
 
 

@@ -1,4 +1,4 @@
-"""Ende-zu-Ende-Test mit echten Modellen (läuft in der Windows-CI auf der CPU).
+"""Ende-zu-Ende-Test mit echten Modellen (läuft in der CI unter Windows und Linux auf der CPU).
 
 1. Referenz-Clip (Beispiel aus dem Qwen-Repo) als Stimme anlegen
 2. Satz mit Qwen3-TTS 0.6B vertonen
@@ -29,10 +29,15 @@ REF_URL = "https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen3-TTS-Repo/clone.
 REF_TEXT = "Okay. Yeah. I resent you. I love you. I respect you. But you know what? You blew it! And thanks to you."
 
 
+LINUX = sys.platform.startswith("linux")
+PLATFORM_MODULES = (["Xlib", "voicebook.linux.pulse", "voicebook.playback.hotkeys_linux"] if LINUX
+                    else ["proctap", "sounddevice", "voicebook.playback.hotkeys_win"])
+
+
 def check_imports() -> None:
-    for mod in ["torch", "torchaudio", "transformers", "qwen_tts", "proctap", "silero_vad", "demucs.apply", "demucs.pretrained", "voicebook.audio.separate", "voicebook.audio.degrade", "sklearn",
-                "sounddevice", "scipy", "soundfile", "fastapi", "voicebook.server", "voicebook.analysis.pipeline",
-                "voicebook.playback.router", "voicebook.playback.hotkeys_win"]:
+    for mod in ["torch", "torchaudio", "transformers", "qwen_tts", "silero_vad", "demucs.apply", "demucs.pretrained", "voicebook.audio.separate", "voicebook.audio.degrade", "sklearn",
+                "scipy", "soundfile", "fastapi", "voicebook.server", "voicebook.analysis.pipeline",
+                "voicebook.playback.router", *PLATFORM_MODULES]:
         importlib.import_module(mod)
         print("import ok:", mod, flush=True)
     # Die Klasse, die der Mitschnitt wirklich benutzt, muss es geben
@@ -42,9 +47,10 @@ def check_imports() -> None:
 
     print("Discord-Suche ok:", find_discord_root_pid(), flush=True)  # None im CI, darf nur nicht abstürzen
     rec = Recorder()
-    import proctap
+    if not LINUX:
+        import proctap
 
-    assert getattr(proctap, "ProcessAudioCapture", None) or getattr(proctap, "ProcTap", None), "proctap-Klasse fehlt"
+        assert getattr(proctap, "ProcessAudioCapture", None) or getattr(proctap, "ProcTap", None), "proctap-Klasse fehlt"
     import os
 
     try:  # Echter Start auf den eigenen Prozess (CI hat evtl. kein Audiogerät, dann nur Hinweis)
